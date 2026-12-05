@@ -749,6 +749,11 @@ computer, when a seed is loaded.
   it says why: `Chip id 0x…, not 0x5640` (camera not found or not an OV5640)
   or `No image within 1s` (no pixel clock or sync). If the image is
   blurry on an autofocus module, tune `CAM_FOCUS` in `src/board/camera.cpp`.
+- The picture is the right way up for the camera in Waveshare's -C kit
+  (`DC-5M21-5640-803-V1` on its ribbon). Some other OV5640 modules sit the
+  other way round in their holder (`FD5640 500W-V11`, from Amazon): the
+  rotate button in the top right of every scan screen turns the picture around,
+  until the device is unplugged (nothing is saved).
 
 ## Pin map
 
@@ -758,7 +763,7 @@ example (`C/02-CAM`, OV5640 over PIO) the camera driver is ported from.
 
 ## Next steps
 
-- Camera: test on hardware, tune focus and orientation
+- Camera: test on hardware, tune focus
 - Test against Sparrow end to end (testnet)
 - BBQr input
 - Secure boot with picotool

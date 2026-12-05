@@ -64,7 +64,7 @@ static const uint16_t init_regs[][2] = {
     {0x380c, 0x07}, {0x380d, 0x68}, {0x380e, 0x03}, {0x380f, 0xd8},
     {0x3810, 0x00}, {0x3811, 0x10}, {0x3812, 0x00}, {0x3813, 0x0e}, {DELAY, 50},
     // Binning
-    {0x3820, 0x01}, {0x3821, 0x00},  // no sensor flip: 0x07 gave black frames, flip_rows() does it instead
+    {0x3820, 0x01}, {0x3821, 0x00},  // no sensor flip: 0x07 gave black frames, orient() does it instead
     {0x4514, 0xaa}, {0x4520, 0x0b}, {0x3814, 0x31}, {0x3815, 0x31},
     {DELAY, 50},
     // PLL for the 37.5MHz XCLK: about 20MHz PCLK
@@ -203,18 +203,36 @@ static void set_size(int w, int h) {
     wr(0x380a, h >> 8); wr(0x380b, h & 0xff);
 }
 
-// Unflipped, the image comes out mirrored top to bottom. The preview's rows
-// are the middle of the frame, so they are the same rows either way up.
-static void flip_rows(uint8_t *f) {
-    static uint8_t tmp[CAM_W];
-    for (int y = 0; y < OUT_H / 2; y++) {
-        uint8_t *a = f + y * CAM_W, *b = f + (OUT_H - 1 - y) * CAM_W;
-        memcpy(tmp, a, CAM_W);
-        memcpy(a, b, CAM_W);
-        memcpy(b, tmp, CAM_W);
+// Which way up the picture comes depends on the module. The camera in
+// Waveshare's -C kit (DC-5M21-5640-803-V1) sends it mirrored left to right:
+// each row is turned around. Others (FD5640 500W-V11, from Amazon) sit the
+// other way round in their holder and send it mirrored top to bottom: the
+// rows are swapped. The scan screens' rotate button switches between the two
+// (platform_camera_rotate), for this session only: nothing is saved. Either
+// way the preview's rows are the middle of the frame, the same rows.
+static bool turned;   // false: the kit's camera
+
+static void orient(uint8_t *f, int w, int rows) {
+    static uint8_t tmp[CAM_W * CAM_ZOOM];
+    if (turned) {
+        for (int y = 0; y < rows / 2; y++) {
+            uint8_t *a = f + y * w, *b = f + (rows - 1 - y) * w;
+            memcpy(tmp, a, w);
+            memcpy(a, b, w);
+            memcpy(b, tmp, w);
+        }
+        memset(tmp, 0, sizeof(tmp));   // a row of the picture, maybe of a seed
+        return;
     }
-    memset(tmp, 0, sizeof(tmp));   // a row of the picture, maybe of a seed
+    for (int y = 0; y < rows; y++) {
+        uint8_t *r = f + y * w;
+        for (int i = 0, j = w - 1; i < j; i++, j--) { uint8_t t = r[i]; r[i] = r[j]; r[j] = t; }
+    }
 }
+
+static void orient_preview(uint8_t *f) { orient(f, CAM_W, OUT_H); }
+
+void platform_camera_rotate() { turned = !turned; }
 
 static void set_focus(bool on) {
     // 0x3603: bit 7 power down, bits 5:0 D[9:4]. 0x3602: bits 7:4 D[3:0], low bits 0 = jump directly
@@ -315,7 +333,7 @@ static const uint8_t *zoom_frame(int *width, int *height) {
     for (int y = 0; y < OUT_H; y++)   // each row moves down, never over one still to come
         memmove(frame + y * CAM_W, frame + y * zw + (zw - CAM_W) / 2, CAM_W);
     memset(frame + SLOT, 0, SLOT);    // the rest of the picture
-    flip_rows(frame);
+    orient_preview(frame);
     shown = 0;
     cam_err[0] = 0;
     *width = CAM_W;
@@ -347,7 +365,7 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
         restore_interrupts(s);
         if (r >= 0) {   // the DMA is on the other slot now
             shown = r;
-            flip_rows(frame + r * SLOT);
+            orient_preview(frame + r * SLOT);
             cam_err[0] = 0;
             *width = CAM_W;
             *height = OUT_H;
@@ -394,7 +412,7 @@ static int grab(uint8_t *dst) {
     uint8_t lo = 255, hi = 0;
     for (int i = 0; i < SLOT; i += 7) { lo = dst[i] < lo ? dst[i] : lo; hi = dst[i] > hi ? dst[i] : hi; }
     if (hi - lo < 8 && hi < 40) return 0;
-    flip_rows(dst);
+    orient_preview(dst);
     return 1;
 }
 
@@ -421,7 +439,7 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
     if (state == CAM_BUSY) {
         stop_capture();
         // a newer whole frame than the preview's: the DMA was on the other slot
-        if (ready >= 0) { slot = ready; flip_rows(frame + slot * SLOT); }
+        if (ready >= 0) { slot = ready; orient_preview(frame + slot * SLOT); }
     }
     ready = -1;
     if (slot < 0) return nullptr;
@@ -493,14 +511,15 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
         snprintf(cam_err, sizeof(cam_err), "No image within 1s");
         return false;
     }
-    // Rows come bottom up (see flip_rows): the band is the sensor's rows
-    // [zh - y0 - rows, zh - y0); the PIO program drops the rows before it.
+    // A turned module's rows come bottom up (see orient): its band is the
+    // sensor's rows [zh - y0 - rows, zh - y0); the kit's are top down. The PIO
+    // program drops the rows before it.
     // Now and then a whole frame comes out black (a full 480x640 of it,
     // measured on the board): that band is taken again, from the next frame.
     // Only dark and flat counts: plain, evenly lit paper is flat too, but bright.
     uint32_t n = uint32_t(rows) * zw;
     for (int tries = 1;; tries++) {
-        restart_sm(uint32_t(zh - y0 - rows) * zw);
+        restart_sm(uint32_t(turned ? zh - y0 - rows : y0) * zw);
         dma_channel_config dc = dma_channel_get_default_config(dma_ch);
         channel_config_set_read_increment(&dc, false);
         channel_config_set_write_increment(&dc, true);
@@ -526,14 +545,7 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
             return false;
         }
     }
-    static uint8_t tmp[CAM_W * CAM_ZOOM];
-    for (int y = 0; y < rows / 2; y++) {
-        uint8_t *a = buf + y * zw, *b = buf + (rows - 1 - y) * zw;
-        memcpy(tmp, a, zw);
-        memcpy(a, b, zw);
-        memcpy(b, tmp, zw);
-    }
-    memset(tmp, 0, sizeof(tmp));
+    orient(buf, zw, rows);
     return true;
 }
 

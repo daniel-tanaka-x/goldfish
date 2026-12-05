@@ -902,7 +902,18 @@ static void build_scan(ScanMode mode) {
     // its shutter instead of both lines, until a status. The wallet's scanner
     // says what it takes instead, until a status.
     static const char *prompts[] = {"", "", "Let's check it matches"};
-    topbar(scr, titles[mode], scan_back_cb);
+    lv_obj_t *bar = topbar(scr, titles[mode], scan_back_cb);
+    // Turns the picture around, for a camera module that sits the other way
+    // up from the kit's: in the bar, opposite the back arrow and like it. Not
+    // while a page is read: the words are found on the still and cut from
+    // the pictures after it, which must come the same way up.
+    lv_obj_t *rot = lv_button_create(bar);
+    lv_obj_remove_style_all(rot);
+    lv_obj_set_size(rot, 44, 44);
+    lv_obj_align(rot, LV_ALIGN_RIGHT_MID, -4, 2);
+    lv_obj_set_ext_click_area(rot, 12);
+    lv_obj_add_event_cb(rot, [](lv_event_t *) { if (!page_timer) platform_camera_rotate(); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_center(text(rot, ICON_ROTATE, &icons_17, TEXT_2));
     preview_image(scr);
     st_t0 = lv_tick_get();
     st_frames = st_codes = st_ms = st_max = 0;

@@ -59,6 +59,10 @@ void platform_camera_long_exposure(bool on);
 // while on, platform_camera_frame gives the middle of the view at twice the
 // size (still 240x180). The simulator and the browser ignore it.
 void platform_camera_zoom(bool on);
+// Platform hook: turn the camera's picture around (180 degrees), for a camera
+// module that sits the other way up from the one in Waveshare's kit. Kept in
+// RAM until unplugged. The simulator and the browser ignore it.
+void platform_camera_rotate();
 // Platform hook: in light too dim for one frame (the board, at its highest
 // gain), make the still the mean of several, waited for (up to ~0.4s: call
 // it from a timer, not a tap, with the user told to hold still). True if it

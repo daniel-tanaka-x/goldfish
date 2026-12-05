@@ -69,6 +69,7 @@ void platform_backlight(int) {}   // the canvas has no backlight
 
 void platform_camera_long_exposure(bool) {}
 void platform_camera_zoom(bool) {}
+void platform_camera_rotate() {}
 bool platform_camera_still_average() { return false; }
 
 // The board reboots into its USB drive to take new firmware; here, start over.
