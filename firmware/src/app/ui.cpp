@@ -3743,7 +3743,7 @@ static void build_psbt_sign() {
 
 // ---------------------------------------------------------------- signed
 static lv_timer_t *anim_timer;
-static lv_obj_t *anim_qr, *anim_lbl;
+static lv_obj_t *anim_qr;
 static uint32_t anim_seq;
 static size_t anim_frag;
 #define FRAGMENT_LEN 30   // SeedSigner's size: a 33-module QR, 5 px on the card, 6 px full screen
@@ -3803,10 +3803,6 @@ static void anim_tick(lv_timer_t *) {
     // at a fixed period (Sparrow: every 200 ms) can't lock in step with them
     // and keep catching the change from one frame to the next.
     if (anim_timer) lv_timer_set_period(anim_timer, anim_seq & 1 ? 250 : 350);
-    size_t count = ur_part_count(signed_len, anim_frag);
-    if (count > 1)
-        lv_label_set_text_fmt(anim_lbl, "Scan with your wallet  \xC2\xB7  %u/%u", unsigned((anim_seq - 1) % count + 1),
-                              unsigned(count));
 }
 
 static void signed_done_cb(lv_event_t *) {
@@ -3831,9 +3827,6 @@ static void build_psbt_signed() {
     lv_obj_t *qc = qr_card(scr, BAR, &anim_qr);
     lv_obj_add_flag(qc, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(qc, qr_full_open_cb, LV_EVENT_CLICKED, nullptr);
-    // What to do, and which frame of an animated QR is showing.
-    anim_lbl = text(scr, "Scan with your wallet", &inter_15, TEXT);
-    lv_obj_align(anim_lbl, LV_ALIGN_TOP_MID, 0, BAR + QR_CARD + 4);
     place_bottom(btn_primary(scr, "Done", signed_done_cb));
     show(scr);
     // Larger fragments (a denser QR) only for a PSBT past what 64 frames of 30 bytes
