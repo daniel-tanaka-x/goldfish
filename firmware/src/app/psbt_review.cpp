@@ -14,6 +14,7 @@
 #include "wallet.h"
 
 #define MAX_PATH_LEN 10
+#define PSBT_MAX_SATOSHI 2100000000000000ull   // 21M BTC
 #define MAX_CLAIMS 4                     // keypath entries with our fingerprint per input/output
 
 static struct wally_psbt *psbt;
@@ -367,6 +368,10 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const uint8_t *script = v0 ? psbt->tx->outputs[i].script : m.script;
         const size_t script_len = v0 ? psbt->tx->outputs[i].script_len : m.script_len;
         o.amount = v0 ? psbt->tx->outputs[i].satoshi : m.amount;
+        // Fork: libwally checks v0 amounts but not a v2 PSBT's PSBT_OUT_AMOUNT.
+        // Past 21M BTC an amount (or the total) is no valid transaction, and
+        // summing such amounts could wrap out_total and show a wrong fee.
+        if (o.amount > PSBT_MAX_SATOSHI || out_total + o.amount > PSBT_MAX_SATOSHI) return r->error = PSBT_PARSE_FAILED;
         out_total += o.amount;
         out_vsize += 8 + (script_len < 253 ? 1 : 3) + script_len;
         const bool has_address = format_address(script, script_len, r->testnet, o.address, sizeof(o.address));
