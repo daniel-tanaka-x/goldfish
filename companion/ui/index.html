@@ -33,6 +33,8 @@
       <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
       <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"/><path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+      <symbol id="i-snow" viewBox="0 0 24 24"><path d="M2 12h20"/><path d="M12 2v20"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></symbol>
       <symbol id="i-fingerprint" viewBox="0 0 24 24"><path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"/><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"/></symbol>
     </defs>
   </svg>
@@ -173,6 +175,7 @@
         <button id="w-receive" class="secondary"><svg><use href="#i-in"/></svg>Receive</button>
         <button id="w-send" class="primary"><svg><use href="#i-out"/></svg>Send</button>
       </div>
+      <button id="w-addrs" class="link center-block"><span>Addresses</span></button>
       <button id="w-waiting" class="banner waiting" hidden><b>A signed transaction is waiting</b><span>Broadcast it</span></button>
       <button id="w-show" class="connect" hidden>
         <img src="goldfish.svg" alt="">
@@ -183,7 +186,10 @@
       <div class="wallet-main">
       <div class="list-head">
         <span class="label">Activity</span>
+        <span class="list-actions">
+        <button id="w-csv" class="link" title="Save the history as a CSV file (times in UTC, amounts in sats)"><svg><use href="#i-download"/></svg><span>CSV</span></button>
         <button id="w-sync" class="link"><svg><use href="#i-sync"/></svg><span>Refresh</span></button>
+        </span>
       </div>
       <ul id="txs" class="card list"></ul>
       <div id="txs-empty" class="card empty" aria-live="polite"></div>
@@ -204,7 +210,22 @@
         <button id="r-copy" class="primary wide copy"><svg><use href="#i-copy"/></svg><span>Copy address</span></button>
         <button id="r-new" class="link center-block"><svg><use href="#i-plus"/></svg><span>New address</span></button>
         <p id="r-full" class="hint" hidden>That's 20 unused addresses in a row, as far as wallets look. Once one gets paid, you can make more.</p>
+        <button id="r-all" class="link center-block"><span>All addresses and their balances</span></button>
       </div>
+    </section>
+
+    <!-- Addresses (fork): every receive address, what each holds -->
+    <section id="v-addresses" hidden>
+      <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2>Addresses</h2></header>
+      <p class="para" id="ad-sum"></p>
+      <p class="label" id="ad-coins-h">Holding coins</p>
+      <ul id="ad-coins" class="card list addrs"></ul>
+      <p class="label" id="ad-rest-h">Receive, empty</p>
+      <ul id="ad-rest" class="card list addrs"></ul>
+      <p class="label" id="ad-spent-h">Change, now empty</p>
+      <ul id="ad-spent" class="card list addrs"></ul>
+      <p class="hint">Tap an address to copy it, or the tag to label it.</p>
+      <p class="hint" id="ad-why"></p>
     </section>
 
     <!-- Send -->
@@ -212,7 +233,9 @@
       <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2>Send</h2></header>
       <form id="s-form" class="fill">
         <label class="field"><span>To</span><input id="s-to" required spellcheck="false" autocomplete="off" placeholder="bc1q… or tb1q…"></label>
-        <label class="field"><span>Amount</span><div class="unit"><b>₿</b><input id="s-amount" type="number" min="1" required placeholder="sats"></div></label>
+        <label class="field"><span>Amount</span><div class="unit"><b>₿</b><input id="s-amount" type="number" min="1" required placeholder="sats"><button type="button" id="s-all" class="link all" aria-pressed="false" title="Send every coin in the wallet, less the fee">All</button></div></label>
+        <div class="coins-head"><span id="s-coins-sum">Coins: picked automatically</span><button type="button" id="s-coins-btn" class="link">Choose coins</button></div>
+        <ul id="s-coins" class="card list coins" hidden></ul>
         <label class="field"><span>Fee rate</span><div class="unit"><input id="s-fee" type="number" min="0.1" step="0.1" value="2" required><i>sat/vB</i></div></label>
         <div class="chips" id="s-rates" hidden>
           <button type="button" data-rate="fast"><b>Fast</b><span></span></button>
@@ -265,6 +288,7 @@
           <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>My own node</b><small>Electrum, Esplora or Bitcoin Core you run.</small></span></label>
           <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small>Quickest, but it sees your addresses.</small></span></label>
         </div>
+        <p class="note" id="set-tor-note" hidden>With Private, Dove stops opening transactions on mempool.space, since that goes through your browser and not Tor. You can turn it back on under Transaction links.</p>
         <div id="set-own" hidden>
           <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="ssl://host:50002, https://… or p2p://host:8333"></label>
           <label class="field"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none"></label>
@@ -273,6 +297,15 @@
         <button id="set-save" class="primary wide"><span>Save</span></button>
         <p class="ok" id="set-ok" hidden></p>
       </form>
+      <div class="ex-zone">
+        <p class="label">Transaction links</p>
+        <div class="card radios">
+          <label class="radio"><input type="checkbox" id="set-explorer"><span><b>Open transactions in an explorer</b><small>Tap a transaction in Activity to see it there. Off, the tap copies a link to mempool.space's onion site, to paste into Tor Browser.</small></span></label>
+        </div>
+        <label class="field"><span>Your own explorer</span><input id="set-explorer-url" spellcheck="false" autocomplete="off" placeholder="mempool.space"></label>
+        <p class="field-hint">Your node's mempool, like <code>http://umbrel.local:3006</code>, opened instead of mempool.space, so no outside site sees which transactions you look at. Empty: mempool.space.</p>
+        <p class="note" id="set-explorer-warn" hidden>This opens your browser, not Tor: mempool.space sees this computer's IP ask about your transactions, which can tie them to you. Dove itself still finds payments over Tor.</p>
+      </div>
       <form id="pw-form" class="pw-zone">
         <p class="label">Password</p>
         <p class="hint" id="pw-hint"></p>
@@ -403,6 +436,9 @@
         <div class="row">
           <button id="sent-copy" class="secondary copy"><svg><use href="#i-copy"/></svg><span>Copy transaction ID</span></button>
         </div>
+        <button id="sent-explorer" class="link center-block"><span>View on mempool.space</span></button>
+        <button id="sent-onion" class="link center-block" hidden><span>Copy Tor Browser link</span></button>
+        <p class="hint" id="sent-explorer-hint">Opens in your browser, not over Tor: mempool.space sees this computer's IP ask for this transaction.</p>
       </div>
       <div class="actions">
         <button class="primary wide back">Done</button>
@@ -410,6 +446,55 @@
     </section>
   </main>
 
+<div id="saver" hidden aria-hidden="true">
+  <div class="saver-floor"></div>
+  <div class="saver-bird">
+    <div class="saver-say" hidden></div>
+    <svg class="saver-dove" viewBox="-2 -2 93 93">
+    <rect x="0" y="10" width="9" height="9" rx="2" fill="#14222B"/>
+    <rect x="40" y="10" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="40" y="20" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="50" y="20" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="20" y="30" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="30" y="30" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="40" y="30" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="50" y="30" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="60" y="30" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="10" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="20" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="30" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="40" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="50" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="60" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="70" y="40" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="10" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="20" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="30" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="40" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="50" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="60" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="70" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="80" y="50" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="20" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="30" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="40" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="50" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="60" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="70" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="80" y="60" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="30" y="70" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="40" y="70" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="50" y="70" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect x="80" y="70" width="9" height="9" rx="2" fill="#0A7ED0"/>
+    <rect class="foot-l" x="30" y="80" width="9" height="9" rx="2" fill="#FF7A2F"/>
+    <rect class="foot-r" x="50" y="80" width="9" height="9" rx="2" fill="#FF7A2F"/>
+    <rect x="10" y="0" width="29" height="29" rx="3" fill="#14222B"/>
+    <rect x="15" y="5" width="19" height="19" rx="1.5" fill="#FFFFFF"/>
+    <rect x="20" y="10" width="9" height="9" rx="1" fill="#14222B"/>
+    </svg>
+  </div>
+  <p class="saver-hint">Tap or press any key</p>
+</div>
   <script src="app.js"></script>
 </body>
 </html>

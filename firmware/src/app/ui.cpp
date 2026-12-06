@@ -1578,13 +1578,14 @@ static void build_network() {
     show(scr);
 }
 
-static void wipe_cb(lv_event_t *) {
+static void forget_seed() {
     psbt_clear();
     multisig_clear();
     wallet_wipe();
     loaded_child[0] = 0;
     ui_goto(UI_HOME);
 }
+static void wipe_cb(lv_event_t *) { forget_seed(); }
 
 static void build_wipe_confirm() {
     lv_obj_t *scr = screen();
@@ -4172,6 +4173,10 @@ static void pull_cb(lv_event_t *e) {
 // A minute untouched on Home or Wallet: the goldfish swims about, with the
 // backlight at BRIGHT_SEEN (or the setting, if lower), which also hides the fingerprint. A tap brings the screen back and does nothing else.
 constexpr uint32_t SAVER_IDLE_MS = 60000;
+// Fork: a loaded seed is forgotten after this long untouched on any screen, as
+// if Forget seed had been tapped, so a device left plugged in doesn't keep it.
+// Scanning a QR takes far less; a camera frame doesn't count as a touch.
+constexpr uint32_t AUTO_FORGET_MS = 10 * 60000;
 constexpr int FISH_W = 84, FISH_H = 48, N_BUBBLES = 8;
 // Where the fish swims (its top-left corner); bubbles go up off the screen.
 constexpr int X_MIN = 8, X_MAX = W - FISH_W - 8, Y_MIN = 40, Y_MAX = H - FISH_H - 60;
@@ -4356,6 +4361,10 @@ void ui_screensaver(bool open) {
 }
 
 static void idle_tick(lv_timer_t *) {
+    if (wallet_has_seed() && lv_display_get_inactive_time(nullptr) >= AUTO_FORGET_MS) {
+        forget_seed();
+        return;
+    }
     if (saver || bright_scrim || (current != UI_HOME && current != UI_WALLET)) return;
     if (lv_display_get_inactive_time(nullptr) >= SAVER_IDLE_MS) ui_screensaver(true);
 }

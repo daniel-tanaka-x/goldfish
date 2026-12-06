@@ -4,7 +4,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["unlock", "link", "wallet", "receive", "send", "bump", "settings", "update", "show", "sign", "ready", "sent"];
+const VIEWS = ["unlock", "link", "wallet", "receive", "addresses", "send", "bump", "settings", "update", "show", "sign", "ready", "sent"];
 let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
 let showTimer = null;
@@ -181,6 +181,63 @@ listen("preview", ({ payload: p }) => {
   }
 });
 
+// Labels and frozen coins (fork): kept with the settings, so they're
+// locked with the password too. Shown wherever a tx, address or coin is.
+let notes = { labels: {}, frozen: [] };
+const labelOf = (kind, id) => notes.labels[`${kind}:${id}`] || "";
+const isFrozen = (outpoint) => notes.frozen.includes(outpoint);
+async function loadNotes() {
+  try {
+    notes = await invoke("notes");
+  } catch (_) {
+    return;
+  }
+  if (current) renderOverview(current);
+}
+// Edit a label in place: `text` is the element showing it. Enter or leaving
+// the field saves, Escape keeps the old one. Empty removes it.
+function editLabel(text, kind, id, done) {
+  const input = document.createElement("input");
+  input.className = "label-edit";
+  input.maxLength = 200;
+  input.value = labelOf(kind, id);
+  input.placeholder = kind === "tx" ? "Label, like “rent” or “from Alice”" : "Label, like “from the exchange”";
+  input.onclick = (e) => e.stopPropagation();
+  let finished = false;
+  const finish = async (save) => {
+    if (finished) return;
+    finished = true;
+    if (save && input.value.trim() !== labelOf(kind, id)) {
+      try {
+        await call("set_label", { kind, id, text: input.value });
+        notes.labels[`${kind}:${id}`] = input.value.trim();
+        if (!input.value.trim()) delete notes.labels[`${kind}:${id}`];
+      } catch (_) {}
+    }
+    done();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  };
+  input.onblur = () => finish(true);
+  text.replaceWith(input);
+  input.focus();
+}
+function labelButton(onclick) {
+  const b = document.createElement("button");
+  b.className = "label-btn";
+  b.type = "button";
+  b.title = "Label";
+  b.setAttribute("aria-label", "Label");
+  b.innerHTML = `<svg><use href="#i-tag"/></svg>`;
+  b.onclick = (e) => {
+    e.stopPropagation();
+    onclick();
+  };
+  return b;
+}
+
 function renderOverview(o) {
   current = o;
   // "2 of 3" (+ " multisig" where there's room), or the single key's fingerprint
@@ -197,6 +254,9 @@ function renderOverview(o) {
   $("bal-pending").hidden = !o.pending_sat;
   // unconfirmed, either way: incoming, or the change of our own send
   $("bal-pending").textContent = `${btc(o.pending_sat)} unconfirmed`;
+  // A broadcast that reported an error can still have reached the network
+  // (fork): once the wallet sees the transaction, nothing is waiting.
+  if (waiting && o.txs.some((t) => t.txid === waiting)) waiting = null;
   $("w-waiting").hidden = !waiting;
   $("txs").replaceChildren(
     ...o.txs.map((t) => {
@@ -208,7 +268,10 @@ function renderOverview(o) {
         const b = document.createElement("button");
         b.className = "bump";
         b.innerHTML = `<svg><use href="#i-zap"/></svg>Speed up`;
-        b.onclick = () => openBump(t);
+        b.onclick = (e) => {
+          e.stopPropagation();
+          openBump(t);
+        };
         li.querySelector(".right").append(b);
       }
       if (incoming) {
@@ -216,13 +279,36 @@ function renderOverview(o) {
         li.querySelector("use").setAttribute("href", "#i-in");
         li.querySelector(".amt").classList.add("in");
       }
-      li.querySelector(".what span").textContent = (incoming ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
+      const kindText = (incoming ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
+      const label = labelOf("tx", t.txid);
+      // a label takes the first line; what it was moves to the second
+      li.querySelector(".what span").textContent = label || kindText;
       li.querySelector(".what small").textContent = [
+        label ? kindText : "",
         shortId(t.txid),
         when(t.time),
         !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "",
       ].filter(Boolean).join(" · ");
       li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
+      li.querySelector(".what").after(
+        labelButton(() => editLabel(li.querySelector(".what span"), "tx", t.txid, () => renderOverview(current))),
+      );
+      const url = explorerUrl(t.txid);
+      li.classList.add("tx-link");
+      if (url) {
+        li.title = "View on mempool.space (in your browser, not over Tor)";
+        li.onclick = () => window.__TAURI__.opener.openUrl(url).catch(error);
+      } else {
+        // links off (over Tor): the tap copies its mempool.space onion link,
+        // for Tor Browser, or the bare ID where there's none
+        const onion = onionUrl(t.txid);
+        li.title = onion ? "Copy a link for Tor Browser (mempool.space's onion site)" : "Copy the transaction ID";
+        li.onclick = async () => {
+          const ok = await copyText(onion || t.txid);
+          li.querySelector(".what small").textContent = !ok ? "Couldn't copy" : onion ? "Tor Browser link copied" : "Transaction ID copied";
+          setTimeout(() => renderOverview(current), 1200);
+        };
+      }
       return li;
     }),
   );
@@ -313,6 +399,7 @@ function renderEmpty() {
 function linked(o) {
   syncState = "syncing";
   renderOverview(o);
+  loadNotes();
   show("wallet");
   sync();
 }
@@ -436,6 +523,7 @@ $("link-paste-toggle").onclick = () => linkPanel("paste");
 // linked: render it, then on to the backup (multisig) or password step
 function linkedFirst(o) {
   renderOverview(o);
+  loadNotes();
   wzMultisig = !!o.multisig; // a descriptor pasted as one signer's key is multisig too
   step(wzMultisig ? "backup" : hasPassword ? "done" : "password");
 }
@@ -597,6 +685,66 @@ $("r-new").onclick = async () => {
     $("r-new").querySelector("span").textContent = "New address";
   }
 };
+// Addresses (fork): every receive address handed out, the ones holding
+// coins first with their full address and balance. Tap one to copy it.
+function addressRow(a) {
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="idx"></span><span class="what"><b class="name"></b><span class="full"></span><small class="state"></small></span><span class="amt"></span>`;
+  li.querySelector(".idx").textContent = `#${a.index}`;
+  const name = li.querySelector(".name");
+  name.textContent = labelOf("addr", a.address);
+  name.hidden = !name.textContent;
+  li.querySelector(".full").textContent = a.address.match(/.{1,4}/g).join(" ");
+  const frozen = a.frozen ? " · frozen" : "";
+  const state = (a.change ? "Change · " : "") + (a.balance_sat ? "Holds coins" : a.used ? "Used, now empty" : "Not used yet") + frozen;
+  if (a.change) li.querySelector(".idx").classList.add("change");
+  li.querySelector(".state").textContent = state;
+  const amt = li.querySelector(".amt");
+  if (a.balance_sat) {
+    amt.textContent = btc(a.balance_sat);
+    const s = document.createElement("small");
+    s.textContent = inBtc(a.balance_sat);
+    amt.append(s);
+  }
+  li.querySelector(".what").after(
+    labelButton(() => {
+      name.hidden = false;
+      editLabel(name, "addr", a.address, () => openAddresses().catch(() => {}));
+    }),
+  );
+  li.onclick = async () => {
+    li.querySelector(".state").textContent = (await copyText(a.address)) ? "Copied" : "Couldn't copy";
+    setTimeout(() => (li.querySelector(".state").textContent = state), 900);
+  };
+  return li;
+}
+async function openAddresses() {
+  const [rows, coins_] = await Promise.all([call("receive_list"), call("list_coins")]);
+  // an address with a frozen coin says so
+  for (const a of rows) a.frozen = coins_.some((c) => c.address === a.address && isFrozen(c.outpoint));
+  // Holding coins: receive and change alike. Then the empty receive
+  // addresses, then change addresses already spent from.
+  const coins = rows.filter((a) => a.balance_sat).sort((x, y) => y.balance_sat - x.balance_sat);
+  const rest = rows.filter((a) => !a.balance_sat && !a.change);
+  const spent = rows.filter((a) => !a.balance_sat && a.change);
+  const total = coins.reduce((s, a) => s + a.balance_sat, 0);
+  const handed = rows.filter((a) => !a.change).length;
+  show("addresses");
+  $("ad-sum").textContent = coins.length
+    ? `${btc(total)} on ${coins.length} address${coins.length > 1 ? "es" : ""}.`
+    : "No address holds coins right now.";
+  $("ad-why").textContent =
+    `Dove lists the ${handed} receive address${handed === 1 ? "" : "es"} it has handed out, and the change addresses its sends used. ` +
+    "The rest come from the same key but aren't shown until they're needed: a new one appears when you tap New address on Receive.";
+  $("ad-coins").replaceChildren(...coins.map(addressRow));
+  $("ad-rest").replaceChildren(...rest.map(addressRow));
+  $("ad-spent").replaceChildren(...spent.map(addressRow));
+  $("ad-coins").hidden = $("ad-coins-h").hidden = !coins.length;
+  $("ad-rest").hidden = $("ad-rest-h").hidden = !rest.length;
+  $("ad-spent").hidden = $("ad-spent-h").hidden = !spent.length;
+}
+$("r-all").onclick = () => openAddresses().catch(error);
+$("w-addrs").onclick = () => openAddresses().catch(error);
 function showReceive(r) {
   $("r-label").textContent = `Address #${r.index}`;
   renderAddress(r, "r-qr", "r-addr");
@@ -618,6 +766,8 @@ function renderAddress(r, qr, addr) {
 }
 $("w-send").onclick = () => {
   show("send");
+  sendAll(false);
+  resetCoins();
   loadRates("s-rates", "s-fee");
 };
 $("conn").onclick = () => $("w-settings").click();
@@ -627,6 +777,9 @@ $("w-settings").onclick = () => {
   $("set-proxy").value = modeOf(server) === "own" ? server.proxy : "";
   pickSetServer(modeOf(server));
   $("set-ok").hidden = true;
+  $("set-explorer").checked = explorerOn();
+  $("set-explorer-url").value = explorerBase();
+  $("set-explorer-warn").hidden = !explorerLeaks();
   $("set-backup").hidden = !current?.multisig;
   passwordSection();
 };
@@ -689,6 +842,8 @@ function pickSetServer(kind) {
   setServer = kind;
   for (const r of document.querySelectorAll("[name=set-mode]")) r.checked = r.value === kind;
   $("set-own").hidden = kind !== "own";
+  // picking Private turns transaction links off on Save: say so first
+  $("set-tor-note").hidden = !(kind === "private" && explorerOn() && !explorerBase() && modeOf(server) !== "private");
 }
 for (const r of document.querySelectorAll("[name=set-mode]"))
   r.onchange = () => {
@@ -705,6 +860,10 @@ $("set-form").onsubmit = async (ev) => {
     const r = await call("set_server", next);
     server = next;
     renderConn();
+    // over Tor now: transaction links go off (the note said so)
+    if (usesTor() && explorerLeaks() && setServer === "private") setExplorer(false);
+    $("set-tor-note").hidden = true;
+    $("set-explorer-warn").hidden = !explorerLeaks();
     $("set-ok").textContent = r
       ? `Connected and saved. Fees now ${r.fast} / ${r.normal} / ${r.slow} sat/vB.`
       : "Saved. Dove now finds your payments on the Bitcoin network.";
@@ -801,13 +960,113 @@ $("up-btn").onclick = async () => {
 };
 
 // ---- send
+// "All" (fork): every coin, less the fee, no change. The amount comes from
+// the review, which shows what's left after the fee.
+function sendAll(on) {
+  const amount = $("s-amount");
+  $("s-all").setAttribute("aria-pressed", on);
+  amount.disabled = on;
+  amount.required = !on;
+  amount.value = "";
+  amount.placeholder = on ? "Everything, less the fee" : "sats";
+}
+$("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
+
+// Coin control (fork): pick which coins pay. None picked means Dove picks
+// them as before; with All, everything in the picked coins is sent.
+let coinList = [];
+const pickedCoins = () => [...document.querySelectorAll("#s-coins input:checked")].map((c) => c.value);
+function coinSummary() {
+  const picked = pickedCoins();
+  const sum = coinList.filter((c) => picked.includes(c.outpoint)).reduce((s, c) => s + c.value_sat, 0);
+  const frozen = notes.frozen.length;
+  $("s-coins-sum").textContent = picked.length
+    ? `Coins: ${picked.length} of ${coinList.length} picked · ${btc(sum)}`
+    : `Coins: picked automatically${frozen ? ` · ${frozen} frozen left out` : ""}`;
+}
+function resetCoins() {
+  coinList = [];
+  $("s-coins").replaceChildren();
+  $("s-coins").hidden = true;
+  $("s-coins-btn").textContent = "Choose coins";
+  coinSummary();
+}
+$("s-coins-btn").onclick = async () => {
+  if (!$("s-coins").hidden) return resetCoins(); // back to automatic
+  try {
+    coinList = await call("list_coins");
+  } catch (_) {
+    return;
+  }
+  if (!coinList.length) return error("There are no coins to choose from yet.");
+  $("s-coins").replaceChildren(
+    ...coinList.map((c) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<input type="checkbox"><span class="what"><span></span><small></small></span><span class="amt"></span>`;
+      const box = li.querySelector("input");
+      box.value = c.outpoint;
+      box.onchange = coinSummary;
+      li.onclick = (e) => {
+        if (e.target !== box) {
+          box.checked = !box.checked;
+          coinSummary();
+        }
+      };
+      const head = li.querySelector(".what span");
+      const label = labelOf("addr", c.address);
+      head.textContent = (c.change ? "Change" : `Address #${c.index}`) + (label ? ` · ${label}` : "");
+      // Freeze (fork): Send leaves a frozen coin alone unless it's ticked here.
+      const freeze = document.createElement("button");
+      freeze.type = "button";
+      freeze.className = "freeze";
+      const paint = () => {
+        const on = isFrozen(c.outpoint);
+        freeze.setAttribute("aria-pressed", on);
+        freeze.innerHTML = `<svg><use href="#i-snow"/></svg><span>${on ? "Frozen" : "Freeze"}</span>`;
+        freeze.title = on
+          ? "Frozen: Send won't spend it unless you tick it here. Tap to unfreeze."
+          : "Freeze: Send won't spend it unless you tick it here.";
+        li.classList.toggle("frozen", on);
+      };
+      paint();
+      freeze.onclick = async (e) => {
+        e.stopPropagation();
+        const on = !isFrozen(c.outpoint);
+        try {
+          await call("set_frozen", { outpoint: c.outpoint, frozen: on });
+        } catch (_) {
+          return;
+        }
+        notes.frozen = on ? [...notes.frozen, c.outpoint] : notes.frozen.filter((o) => o !== c.outpoint);
+        paint();
+        coinSummary();
+      };
+      li.querySelector(".amt").after(freeze);
+      if (!c.confirmed) {
+        const t = document.createElement("span");
+        t.className = "tag";
+        t.textContent = "Unconfirmed";
+        head.append(t);
+      }
+      li.querySelector(".what small").textContent = c.address.slice(0, 10) + "…" + c.address.slice(-8);
+      li.title = `${c.address}\n${c.outpoint}`;
+      li.querySelector(".amt").textContent = btc(c.value_sat);
+      return li;
+    }),
+  );
+  $("s-coins").hidden = false;
+  $("s-coins-btn").textContent = "Pick automatically";
+  coinSummary();
+};
 $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  const all = $("s-all").getAttribute("aria-pressed") === "true";
   showReview(
     await call("create_send", {
       to: $("s-to").value.trim(),
-      amountSat: Number($("s-amount").value),
+      amountSat: all ? null : Number($("s-amount").value),
       satPerVb: Number($("s-fee").value),
+      coins: pickedCoins().length ? pickedCoins() : null,
     }),
   );
 };
@@ -974,6 +1233,64 @@ $("sign-paste-item").onclick = () => {
   if (!$("sign-paste").hidden) $("sign-text").focus();
 };
 
+// mempool.space for a transaction (fork). Opened in the browser, not over
+// Tor, so the page says so.
+// Transaction links (fork): off by default while Dove finds payments over
+// Tor, since mempool.space would see this computer's IP ask for them.
+const usesTor = () => modeOf(server) === "private" || server.proxy.trim() === "tor";
+// An explorer of your own (a node's mempool, say), instead of mempool.space.
+const explorerBase = () => localStorage.getItem("dove.explorerBase") || "";
+const NET_PATH = { bitcoin: "", signet: "signet/", testnet: "testnet/", testnet4: "testnet4/" };
+// mempool.space's own onion service (as in the mempool/mempool repository),
+// to paste into Tor Browser: the transaction without this computer's IP
+const MEMPOOL_ONION = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion";
+function onionUrl(txid) {
+  const path = NET_PATH[current?.network];
+  return path === undefined ? null : `${MEMPOOL_ONION}/${path}tx/${txid}`;
+}
+const explorerOn = () => {
+  const v = localStorage.getItem("dove.explorer");
+  return v === null ? !usesTor() : v === "on";
+};
+// the browser goes around Tor only to mempool.space: your own explorer is yours
+const explorerLeaks = () => explorerOn() && usesTor() && !explorerBase();
+function setExplorer(on) {
+  localStorage.setItem("dove.explorer", on ? "on" : "off");
+  $("set-explorer").checked = on;
+  $("set-explorer-warn").hidden = !explorerLeaks();
+  if (current) renderOverview(current);
+}
+$("set-explorer-url").onchange = () => {
+  const raw = $("set-explorer-url").value.trim().replace(/\/+$/, "");
+  if (raw && !/^https?:\/\/[^\s/]+/i.test(raw)) {
+    error("Enter the explorer's address with http:// or https://, like http://umbrel.local:3006");
+    return;
+  }
+  error("");
+  if (raw) localStorage.setItem("dove.explorerBase", raw);
+  else localStorage.removeItem("dove.explorerBase");
+  $("set-explorer-url").value = raw;
+  // naming your own explorer means you want the links
+  setExplorer(raw ? true : explorerOn());
+};
+$("set-explorer").onchange = () => setExplorer($("set-explorer").checked);
+function explorerUrl(txid) {
+  if (!explorerOn()) return null;
+  // your own explorer serves its one network at its root
+  if (explorerBase()) return `${explorerBase()}/tx/${txid}`;
+  const path = { bitcoin: "", signet: "signet/", testnet: "testnet/", testnet4: "testnet4/" }[current?.network];
+  return path === undefined ? null : `https://mempool.space/${path}tx/${txid}`;
+}
+$("sent-onion").onclick = async () => {
+  const label = $("sent-onion").querySelector("span");
+  label.textContent = (await copyText(onionUrl($("sent-copy").dataset.text))) ? "Copied: paste it into Tor Browser" : "Couldn't copy";
+  setTimeout(() => (label.textContent = "Copy Tor Browser link"), 2400);
+};
+$("sent-explorer").onclick = () => {
+  const url = explorerUrl($("sent-copy").dataset.text);
+  if (url) window.__TAURI__.opener.openUrl(url).catch(error);
+};
+
 // ---- broadcast
 function openReady() {
   show("ready");
@@ -1000,9 +1317,15 @@ async function broadcast(viaServer) {
     show("sent");
     $("sent-txid").textContent = groups(txid);
     $("sent-copy").dataset.text = txid;
-    // No link to a block explorer: opening it from this computer right
-    // after the broadcast would tie its IP to the transaction, which is
-    // what sending over Tor avoids. The ID can be looked up anywhere.
+    // Upstream leaves out an explorer link: opening it from this computer
+    // right after the broadcast ties its IP to the transaction, which is
+    // what sending over Tor avoids. The fork offers mempool.space with that
+    // said under the button; the choice is the user's.
+    $("sent-explorer").hidden = !explorerUrl(txid);
+    // only mempool.space is reached around Tor; your own explorer isn't
+    $("sent-explorer-hint").hidden = !explorerUrl(txid) || !!explorerBase();
+    $("sent-explorer").querySelector("span").textContent = explorerBase() ? "View in your explorer" : "View on mempool.space";
+    $("sent-onion").hidden = !onionUrl(txid) || !!explorerBase();
     sync();
   } catch (_) {
     // shown in the error line; Tor may be blocked here, so offer the server,
@@ -1161,6 +1484,146 @@ for (const b of document.querySelectorAll("button[data-backup]")) {
     }
   };
 }
+
+// ---- history as CSV (fork): for a spreadsheet or taxes. UTC times, sats.
+$("w-csv").onclick = async () => {
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  try {
+    const path = await window.__TAURI__.dialog.save({
+      defaultPath: `dove-history-${date}.csv`,
+      filters: [{ name: "CSV", extensions: ["csv"] }],
+    });
+    if (!path) return;
+    await call("save_history_csv", { path });
+    const label = $("w-csv").querySelector("span");
+    label.textContent = "Saved";
+    setTimeout(() => (label.textContent = "CSV"), 2000);
+  } catch (e) {
+    error(e);
+  }
+};
+
+// ---- screensaver (fork): a minute untouched on the wallet and the dove
+// walks about, pecks and now and then says something. It covers the
+// balance. Any key or tap closes it, and that tap presses nothing.
+const SAVER_IDLE_MS = 60_000;
+const SAVER_SAYS = [
+  "Coo.",
+  "Don't trust. Verify.",
+  "Watch-only. I just watch.",
+  "No seeds here. Well, bird seeds.",
+  "Tick tock, next block.",
+  "I carry messages, not keys.",
+  "Any crumbs in the mempool?",
+  "Stay humble. Peck sats.",
+  "Goldfish signs. I deliver.",
+  "Coo coo. Low fees today?",
+];
+let saverIdle = Date.now();
+let saverRun = 0;
+const saverCalm = matchMedia("(prefers-reduced-motion: reduce)");
+function saverOpen() {
+  const run = ++saverRun;
+  const saver = $("saver");
+  const bird = saver.querySelector(".saver-bird");
+  const say = saver.querySelector(".saver-say");
+  saver.hidden = false;
+  let x = Math.max(0, (innerWidth - 96) / 2);
+  let target = x;
+  let pause = 1500; // ms left standing
+  let pecks = 0;
+  let last = performance.now();
+  let stepAt = 0;
+  let nextSay = last + 4000;
+  let sayUntil = 0;
+  let said = -1;
+  const frame = (now) => {
+    if (run !== saverRun) return;
+    const dt = Math.min(100, now - last);
+    last = now;
+    const lo = 40, hi = Math.max(lo, innerWidth - 136);
+    if (pause > 0) {
+      pause -= dt;
+      bird.classList.toggle("peck", pecks > 0 && Math.floor(pause / 260) % 2 === 0);
+      if (pause <= 0) {
+        pecks = 0;
+        bird.classList.remove("peck");
+        if (!saverCalm.matches) target = lo + Math.random() * (hi - lo);
+      }
+    } else if (Math.abs(target - x) > 1) {
+      const dir = Math.sign(target - x);
+      bird.classList.toggle("right", dir > 0);
+      x += dir * Math.min(Math.abs(target - x), (dt / 1000) * 46);
+      if (now - stepAt > 200) {
+        stepAt = now;
+        bird.classList.toggle("step");
+      }
+    } else {
+      // stop: stand, or peck at the ground a few times
+      pecks = Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 3) : 0;
+      pause = pecks ? pecks * 520 : 1200 + Math.random() * 2500;
+      bird.classList.remove("step");
+    }
+    x = Math.min(Math.max(x, 0), Math.max(0, innerWidth - 96));
+    const hop = bird.classList.contains("step") && pause <= 0 ? -2 : 0;
+    bird.style.transform = `translate(${x}px, ${hop}px)`;
+    if (now > nextSay) {
+      let i;
+      do i = Math.floor(Math.random() * SAVER_SAYS.length);
+      while (i === said && SAVER_SAYS.length > 1);
+      said = i;
+      say.textContent = SAVER_SAYS[i];
+      say.hidden = false;
+      sayUntil = now + 3200;
+      nextSay = now + 12_000 + Math.random() * 10_000;
+    }
+    if (sayUntil && now > sayUntil) {
+      say.hidden = true;
+      sayUntil = 0;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function saverClose() {
+  saverRun++;
+  $("saver").hidden = true;
+  $("saver").querySelector(".saver-say").hidden = true;
+}
+// The wake-up tap or key is eaten, so it can't press what's under it: the
+// pointerdown closes the saver, and its pointerup and click follow it.
+let saverClosedAt = 0;
+for (const ev of ["pointerdown", "pointerup", "click", "keydown", "keyup", "wheel", "touchstart", "touchend"]) {
+  addEventListener(
+    ev,
+    (e) => {
+      saverIdle = Date.now();
+      const open = !$("saver").hidden;
+      if (!open && Date.now() - saverClosedAt > 700) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (open) {
+        saverClose();
+        saverClosedAt = Date.now();
+      }
+    },
+    { capture: true, passive: false },
+  );
+}
+addEventListener("pointermove", (e) => {
+  // a mouse moved a little closes it on a desktop; no tap needed
+  if (!$("saver").hidden && e.pointerType === "mouse" && Math.abs(e.movementX) + Math.abs(e.movementY) > 6) {
+    saverClose();
+    saverClosedAt = Date.now();
+  }
+  saverIdle = Date.now();
+}, { capture: true });
+addEventListener("scroll", () => (saverIdle = Date.now()), { capture: true });
+setInterval(() => {
+  if (!$("saver").hidden || document.hidden) return;
+  if (currentView === "wallet" && !scanning && Date.now() - saverIdle >= SAVER_IDLE_MS) saverOpen();
+}, 2000);
 
 // ---- start: reopen the saved wallet, if any
 invoke("startup")

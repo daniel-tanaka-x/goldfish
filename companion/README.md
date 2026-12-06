@@ -10,6 +10,42 @@ Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
 the guides still use Sparrow.
 
+## macOS (this fork)
+
+This fork also builds Dove for macOS (Apple silicon or Intel). The camera
+goes through AVFoundation (nokhwa) instead of V4L2, the first scan asks for
+camera access, `GOLDFISH_CAMERA` is a camera number (0, the built-in one, by
+default), and Goldfish's update drive is looked for under `/Volumes`.
+Untested upstream; still not for real funds.
+
+Fork additions on every platform: send All (every coin, no change), an
+Addresses screen with each address's balance, mempool.space links (opened in
+the browser, not over Tor), coin control on Send, frozen coins (Send leaves
+them alone unless picked by hand), labels on transactions and addresses, and
+the history as a CSV file (UTC times, amounts in sats). Labels and frozen
+coins are kept in the settings file, locked with the password when one is
+set, and go with Forget wallet.
+
+Screensaver (fork): a minute untouched on the wallet screen and the Dove
+walks about, pecks and now and then says something, covering the balance.
+Any key or tap closes it and presses nothing.
+
+Transaction links (fork): tapping a transaction opens it on mempool.space,
+in the browser and not over Tor, so it's off by default with Private (Tor)
+and turned off when Private is saved; Settings > Transaction links turns it
+back on, with a warning. Off, the tap copies a link to mempool.space's onion
+site (from the mempool/mempool repository) for Tor Browser, and the Sent
+screen offers the same. An explorer of your own (a node's mempool, like
+`http://umbrel.local:3006`) can replace mempool.space there. The
+Addresses screen also lists change addresses that hold coins or were used.
+
+```bash
+xcode-select --install                       # once: Apple's build tools
+curl https://sh.rustup.rs -sSf | sh          # once: Rust
+cargo install tauri-cli --version "^2"       # once
+cd companion/src-tauri && cargo tauri build --bundles app,dmg   # Dove.app and a .dmg under target/release/bundle
+```
+
 ## Rules
 
 - Watch-only. The companion never sees a seed, a passphrase or a private key;
@@ -244,5 +280,5 @@ gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
 
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+Android/iOS builds, CPFP, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying.

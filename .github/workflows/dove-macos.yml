@@ -1,0 +1,62 @@
+name: Dove macOS
+
+# Fork-only: builds Dove for Apple silicon Macs and keeps Dove.dmg as a
+# workflow artifact. Unsigned (ad-hoc signature only), not notarized:
+# macOS asks for "Open Anyway" in Privacy & Security on first launch.
+on:
+  push:
+    branches: [fork/fixes, master]
+    paths: [companion/**, .github/workflows/dove-macos.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: dove-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Dove.app and Dove.dmg
+    runs-on: macos-15
+    env:
+      # The runner's Homebrew has xz; without this liblzma-sys links to
+      # /opt/homebrew/.../liblzma.5.dylib, which other Macs don't have.
+      LZMA_API_STATIC: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Unit tests
+        working-directory: companion/src-tauri
+        run: cargo test --locked
+      - name: Build Dove.app
+        working-directory: companion/src-tauri
+        run: cargo tauri build --bundles app
+      - name: Sign ad-hoc and pack Dove.dmg
+        run: |
+          app=companion/src-tauri/target/release/bundle/macos/Dove.app
+          # Only system libraries may be linked: anything else is missing
+          # on a Mac without Homebrew and Dove won't start.
+          bin="$app/Contents/MacOS/goldfish-companion"
+          otool -L "$bin"
+          if otool -L "$bin" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+            echo "Dove links a library outside macOS (above)"; exit 1
+          fi
+          codesign --force --deep -s - "$app"
+          codesign --verify --deep "$app"
+          mkdir -p out/dmg
+          ditto "$app" out/dmg/Dove.app
+          ln -s /Applications out/dmg/Applications
+          hdiutil create -volname Dove -srcfolder out/dmg -format UDZO out/Dove.dmg
+          shasum -a 256 out/Dove.dmg | tee out/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Dove-macos-arm64
+          path: |
+            out/Dove.dmg
+            out/SHA256SUMS
+          if-no-files-found: error

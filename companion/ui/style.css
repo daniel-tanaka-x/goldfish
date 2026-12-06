@@ -117,6 +117,36 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .unit input { border: 0; background: none; }
 .unit b, .unit i { font: 500 15px/1 var(--mono); color: var(--text-3); padding: 0 14px; font-style: normal; }
 .unit b { padding-right: 0; }
+.list li.tx-link { cursor: pointer; }
+.coins-head { display: flex; justify-content: space-between; align-items: center; margin: -4px 0 8px; font-size: 14px; color: var(--text-2); }
+.coins { padding: 0 14px; margin-bottom: 16px; }
+.coins li { cursor: pointer; }
+.coins input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--text); }
+.coins .what small { font: 400 12px/1.4 var(--mono); color: var(--text-3); }
+.coins .amt { font: 600 15px/1.4 var(--mono); white-space: nowrap; }
+.coins .tag { font: 600 11px/1 var(--sans); color: var(--amber); margin-left: 6px; }
+.list-actions { display: flex; gap: 14px; align-items: center; }
+.label-btn { flex: none; background: none; border: 0; padding: 4px; color: var(--text-3); cursor: pointer; border-radius: 6px; display: inline-flex; }
+.label-btn:hover { color: var(--text); background: var(--surface-2); }
+.label-btn svg { width: 15px; height: 15px; }
+.label-edit { font: inherit; font-size: 14px; width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.addrs .name { display: block; font: 600 14px/1.4 var(--sans); color: var(--text); }
+.coins .freeze { flex: none; display: inline-flex; align-items: center; gap: 4px; background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 8px; font: 600 11px/1 var(--sans); color: var(--text-3); cursor: pointer; }
+.coins .freeze svg { width: 13px; height: 13px; }
+.coins .freeze[aria-pressed="true"] { color: var(--accent); background: var(--accent-dim); }
+.coins li.frozen .amt { color: var(--text-3); }
+.addrs { margin-top: 8px; padding: 0 14px; }
+.addrs li { cursor: pointer; align-items: flex-start; }
+.addrs .idx { font: 600 13px/1 var(--mono); color: var(--text-2); background: var(--surface-2); border-radius: 8px; padding: 6px 7px; min-width: 34px; text-align: center; }
+.addrs .what { min-width: 0; }
+.addrs .full { font: 400 13px/1.5 var(--mono); color: var(--text); word-break: normal; overflow-wrap: anywhere; }
+.addrs .state { font-size: 12px; color: var(--text-3); }
+.addrs .amt { font: 600 15px/1.4 var(--mono); white-space: nowrap; }
+.addrs .amt small { display: block; font: 400 11px/1.4 var(--mono); color: var(--text-3); text-align: right; }
+#v-addresses .label { margin-top: 20px; }
+#v-addresses .hint { margin-top: 16px; }
+.unit .all { margin-right: 8px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+.unit .all[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .menu-wrap { position: relative; }
 .menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 240px; padding: 6px;
@@ -374,7 +404,7 @@ html, body { overflow-x: clip; }
 /* Settings: Save belongs to the server fields; Forget is a quiet text action */
 #set-save { margin-top: 4px; }
 #set-form .ok { margin-top: 10px; }
-.danger-zone, .pw-zone, .fw-zone, .bk-zone { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
+.danger-zone, .pw-zone, .fw-zone, .bk-zone, .ex-zone { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
 .pw-zone .hint, .fw-zone .hint, .bk-zone .hint { margin: 8px 0 14px; }
 #v-update { display: flex; flex-direction: column; }
 .up-body { flex: 1; display: flex; flex-direction: column; }
@@ -453,3 +483,22 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 @media (min-width: 900px) {
   main > section:not(#v-wallet) .choice { background: var(--bg); }
 }
+
+/* Screensaver (fork): a minute untouched on the wallet and the dove walks
+   about, pecking now and then. It covers the balance; any key or tap closes
+   it and presses nothing. */
+#saver { position: fixed; inset: 0; z-index: 100; background: var(--bg); overflow: hidden; cursor: none; }
+#saver[hidden] { display: none; }
+.saver-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 22%; background: var(--surface-2); }
+.saver-bird { position: absolute; left: 0; bottom: 22%; width: 96px; height: 96px; will-change: transform; }
+.saver-dove { width: 96px; height: 96px; display: block; transform-origin: 50% 100%; transition: transform .18s ease; }
+.saver-bird.right .saver-dove { transform: scaleX(-1); }
+.saver-bird.peck .saver-dove { transform: rotate(-18deg) translateY(4px); }
+.saver-bird.right.peck .saver-dove { transform: scaleX(-1) rotate(-18deg) translateY(4px); }
+.saver-bird.step .foot-l, .saver-bird:not(.step) .foot-r { transform: translateY(-4px); }
+.saver-say { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 7px 11px; font: 500 13px/1.2 var(--sans); box-shadow: 0 2px 8px rgba(20,34,43,.08); }
+.saver-hint { position: absolute; left: 0; right: 0; bottom: 8%; margin: 0; text-align: center; font-size: 12px; color: var(--text-3); }
+.saver-dove, .saver-dove rect { stroke: none; }
+.addrs .idx.change { color: var(--amber); background: var(--amber-dim); }
+.note { background: var(--amber-dim); color: var(--amber); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin: 0 0 14px; }
+
