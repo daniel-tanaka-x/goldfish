@@ -294,10 +294,17 @@ function renderOverview(o) {
         labelButton(() => editLabel(li.querySelector(".what span"), "tx", t.txid, () => renderOverview(current))),
       );
       const url = explorerUrl(t.txid);
+      li.classList.add("tx-link");
       if (url) {
-        li.classList.add("tx-link");
         li.title = "View on mempool.space (in your browser, not over Tor)";
         li.onclick = () => window.__TAURI__.opener.openUrl(url).catch(error);
+      } else {
+        // links off (over Tor): the tap copies the ID, for Tor Browser or a node
+        li.title = "Copy the transaction ID";
+        li.onclick = async () => {
+          li.querySelector(".what small").textContent = (await copyText(t.txid)) ? "Transaction ID copied" : "Couldn't copy";
+          setTimeout(() => renderOverview(current), 1200);
+        };
       }
       return li;
     }),
@@ -686,7 +693,8 @@ function addressRow(a) {
   name.hidden = !name.textContent;
   li.querySelector(".full").textContent = a.address.match(/.{1,4}/g).join(" ");
   const frozen = a.frozen ? " · frozen" : "";
-  const state = (a.balance_sat ? "Holds coins" : a.used ? "Used, now empty" : "Not used yet") + frozen;
+  const state = (a.change ? "Change · " : "") + (a.balance_sat ? "Holds coins" : a.used ? "Used, now empty" : "Not used yet") + frozen;
+  if (a.change) li.querySelector(".idx").classList.add("change");
   li.querySelector(".state").textContent = state;
   const amt = li.querySelector(".amt");
   if (a.balance_sat) {
@@ -710,18 +718,27 @@ function addressRow(a) {
 async function openAddresses() {
   const [rows, coins_] = await Promise.all([call("receive_list"), call("list_coins")]);
   // an address with a frozen coin says so
-  for (const a of rows) a.frozen = coins_.some((c) => !c.change && c.address === a.address && isFrozen(c.outpoint));
+  for (const a of rows) a.frozen = coins_.some((c) => c.address === a.address && isFrozen(c.outpoint));
+  // Holding coins: receive and change alike. Then the empty receive
+  // addresses, then change addresses already spent from.
   const coins = rows.filter((a) => a.balance_sat).sort((x, y) => y.balance_sat - x.balance_sat);
-  const rest = rows.filter((a) => !a.balance_sat);
+  const rest = rows.filter((a) => !a.balance_sat && !a.change);
+  const spent = rows.filter((a) => !a.balance_sat && a.change);
   const total = coins.reduce((s, a) => s + a.balance_sat, 0);
+  const handed = rows.filter((a) => !a.change).length;
   show("addresses");
   $("ad-sum").textContent = coins.length
-    ? `${btc(total)} on ${coins.length} address${coins.length > 1 ? "es" : ""}, out of ${rows.length} handed out.`
-    : `None of the ${rows.length} addresses handed out holds coins right now.`;
+    ? `${btc(total)} on ${coins.length} address${coins.length > 1 ? "es" : ""}.`
+    : "No address holds coins right now.";
+  $("ad-why").textContent =
+    `Dove lists the ${handed} receive address${handed === 1 ? "" : "es"} it has handed out, and the change addresses its sends used. ` +
+    "The rest come from the same key but aren't shown until they're needed: a new one appears when you tap New address on Receive.";
   $("ad-coins").replaceChildren(...coins.map(addressRow));
   $("ad-rest").replaceChildren(...rest.map(addressRow));
+  $("ad-spent").replaceChildren(...spent.map(addressRow));
   $("ad-coins").hidden = $("ad-coins-h").hidden = !coins.length;
   $("ad-rest").hidden = $("ad-rest-h").hidden = !rest.length;
+  $("ad-spent").hidden = $("ad-spent-h").hidden = !spent.length;
 }
 $("r-all").onclick = () => openAddresses().catch(error);
 $("w-addrs").onclick = () => openAddresses().catch(error);
@@ -757,6 +774,8 @@ $("w-settings").onclick = () => {
   $("set-proxy").value = modeOf(server) === "own" ? server.proxy : "";
   pickSetServer(modeOf(server));
   $("set-ok").hidden = true;
+  $("set-explorer").checked = explorerOn();
+  $("set-explorer-warn").hidden = !(explorerOn() && usesTor());
   $("set-backup").hidden = !current?.multisig;
   passwordSection();
 };
@@ -819,6 +838,8 @@ function pickSetServer(kind) {
   setServer = kind;
   for (const r of document.querySelectorAll("[name=set-mode]")) r.checked = r.value === kind;
   $("set-own").hidden = kind !== "own";
+  // picking Private turns transaction links off on Save: say so first
+  $("set-tor-note").hidden = !(kind === "private" && explorerOn() && modeOf(server) !== "private");
 }
 for (const r of document.querySelectorAll("[name=set-mode]"))
   r.onchange = () => {
@@ -835,6 +856,10 @@ $("set-form").onsubmit = async (ev) => {
     const r = await call("set_server", next);
     server = next;
     renderConn();
+    // over Tor now: transaction links go off (the note said so)
+    if (usesTor() && explorerOn() && setServer === "private") setExplorer(false);
+    $("set-tor-note").hidden = true;
+    $("set-explorer-warn").hidden = !(explorerOn() && usesTor());
     $("set-ok").textContent = r
       ? `Connected and saved. Fees now ${r.fast} / ${r.normal} / ${r.slow} sat/vB.`
       : "Saved. Dove now finds your payments on the Bitcoin network.";
@@ -1206,7 +1231,22 @@ $("sign-paste-item").onclick = () => {
 
 // mempool.space for a transaction (fork). Opened in the browser, not over
 // Tor, so the page says so.
+// Transaction links (fork): off by default while Dove finds payments over
+// Tor, since mempool.space would see this computer's IP ask for them.
+const usesTor = () => modeOf(server) === "private" || server.proxy.trim() === "tor";
+const explorerOn = () => {
+  const v = localStorage.getItem("dove.explorer");
+  return v === null ? !usesTor() : v === "on";
+};
+function setExplorer(on) {
+  localStorage.setItem("dove.explorer", on ? "on" : "off");
+  $("set-explorer").checked = on;
+  $("set-explorer-warn").hidden = !(on && usesTor());
+  if (current) renderOverview(current);
+}
+$("set-explorer").onchange = () => setExplorer($("set-explorer").checked);
 function explorerUrl(txid) {
+  if (!explorerOn()) return null;
   const path = { bitcoin: "", signet: "signet/", testnet: "testnet/", testnet4: "testnet4/" }[current?.network];
   return path === undefined ? null : `https://mempool.space/${path}tx/${txid}`;
 }
@@ -1245,7 +1285,7 @@ async function broadcast(viaServer) {
     // right after the broadcast ties its IP to the transaction, which is
     // what sending over Tor avoids. The fork offers mempool.space with that
     // said under the button; the choice is the user's.
-    $("sent-explorer").hidden = !explorerUrl(txid);
+    $("sent-explorer").hidden = $("sent-explorer-hint").hidden = !explorerUrl(txid);
     sync();
   } catch (_) {
     // shown in the error line; Tor may be blocked here, so offer the server,

@@ -875,6 +875,8 @@ pub struct AddressRow {
     pub address: String,
     pub used: bool,
     pub balance_sat: u64,
+    /// a change address (from this wallet's own sends), not a receive one
+    pub change: bool,
 }
 
 /// One unspent coin (fork, for coin control).
@@ -909,18 +911,26 @@ pub fn coins(wallet: &Wallet) -> Vec<Coin> {
 
 /// Every receive address handed out so far, newest first (fork).
 pub fn receive_addresses(wallet: &Wallet) -> Vec<AddressRow> {
-    let Some(last) = wallet.derivation_index(KeychainKind::External) else { return vec![] };
+    let mut rows = keychain_rows(wallet, KeychainKind::External);
+    // change addresses Dove has used: where the rest of a send went (fork)
+    rows.extend(keychain_rows(wallet, KeychainKind::Internal).into_iter().filter(|r| r.used));
+    rows
+}
+
+fn keychain_rows(wallet: &Wallet, keychain: KeychainKind) -> Vec<AddressRow> {
+    let Some(last) = wallet.derivation_index(keychain) else { return vec![] };
     let mut balance = std::collections::HashMap::<u32, u64>::new();
-    for o in wallet.list_unspent().filter(|o| o.keychain == KeychainKind::External) {
+    for o in wallet.list_unspent().filter(|o| o.keychain == keychain) {
         *balance.entry(o.derivation_index).or_default() += o.txout.value.to_sat();
     }
     (0..=last)
         .rev()
         .map(|i| AddressRow {
             index: i,
-            address: wallet.peek_address(KeychainKind::External, i).address.to_string(),
-            used: wallet.spk_index().is_used(KeychainKind::External, i),
+            address: wallet.peek_address(keychain, i).address.to_string(),
+            used: wallet.spk_index().is_used(keychain, i),
             balance_sat: balance.get(&i).copied().unwrap_or(0),
+            change: keychain == KeychainKind::Internal,
         })
         .collect()
 }
@@ -1838,6 +1848,21 @@ mod tests {
         let seen: Vec<_> = rows.iter().map(|r| (r.index, r.used, r.balance_sat)).collect();
         assert_eq!(seen, [(2, false, 0), (1, false, 0), (0, true, 10_000)]);
         assert_eq!(rows[2].address, w.peek_address(KeychainKind::External, 0).address.to_string());
+        assert!(rows.iter().all(|r| !r.change));
+    }
+
+    #[test]
+    fn the_address_list_shows_change_that_holds_coins() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
+        let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        w.apply_unconfirmed_txs([(psbt.extract_tx().unwrap(), 2)]);
+        let change: Vec<_> = receive_addresses(&w).into_iter().filter(|r| r.change).collect();
+        assert_eq!(change.len(), 1);
+        assert!(change[0].used && change[0].balance_sat > 60_000 && change[0].balance_sat < 70_000);
     }
 
     #[test]

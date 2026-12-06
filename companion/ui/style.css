@@ -404,7 +404,7 @@ html, body { overflow-x: clip; }
 /* Settings: Save belongs to the server fields; Forget is a quiet text action */
 #set-save { margin-top: 4px; }
 #set-form .ok { margin-top: 10px; }
-.danger-zone, .pw-zone, .fw-zone, .bk-zone { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
+.danger-zone, .pw-zone, .fw-zone, .bk-zone, .ex-zone { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
 .pw-zone .hint, .fw-zone .hint, .bk-zone .hint { margin: 8px 0 14px; }
 #v-update { display: flex; flex-direction: column; }
 .up-body { flex: 1; display: flex; flex-direction: column; }
@@ -499,3 +499,6 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 .saver-say { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 7px 11px; font: 500 13px/1.2 var(--sans); box-shadow: 0 2px 8px rgba(20,34,43,.08); }
 .saver-hint { position: absolute; left: 0; right: 0; bottom: 8%; margin: 0; text-align: center; font-size: 12px; color: var(--text-3); }
 .saver-dove, .saver-dove rect { stroke: none; }
+.addrs .idx.change { color: var(--amber); background: var(--amber-dim); }
+.note { background: var(--amber-dim); color: var(--amber); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin: 0 0 14px; }
+

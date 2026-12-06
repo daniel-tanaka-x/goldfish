@@ -30,6 +30,12 @@ Screensaver (fork): a minute untouched on the wallet screen and the Dove
 walks about, pecks and now and then says something, covering the balance.
 Any key or tap closes it and presses nothing.
 
+Transaction links (fork): tapping a transaction opens it on mempool.space,
+in the browser and not over Tor, so it's off by default with Private (Tor)
+and turned off when Private is saved; Settings > Transaction links turns it
+back on, with a warning. Off, the tap copies the transaction ID. The
+Addresses screen also lists change addresses that hold coins or were used.
+
 ```bash
 xcode-select --install                       # once: Apple's build tools
 curl https://sh.rustup.rs -sSf | sh          # once: Rust
