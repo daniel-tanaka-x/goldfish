@@ -33,7 +33,10 @@ Any key or tap closes it and presses nothing.
 Transaction links (fork): tapping a transaction opens it on mempool.space,
 in the browser and not over Tor, so it's off by default with Private (Tor)
 and turned off when Private is saved; Settings > Transaction links turns it
-back on, with a warning. Off, the tap copies the transaction ID. The
+back on, with a warning. Off, the tap copies a link to mempool.space's onion
+site (from the mempool/mempool repository) for Tor Browser, and the Sent
+screen offers the same. An explorer of your own (a node's mempool, like
+`http://umbrel.local:3006`) can replace mempool.space there. The
 Addresses screen also lists change addresses that hold coins or were used.
 
 ```bash

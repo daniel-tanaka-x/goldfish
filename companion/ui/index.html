@@ -300,8 +300,10 @@
       <div class="ex-zone">
         <p class="label">Transaction links</p>
         <div class="card radios">
-          <label class="radio"><input type="checkbox" id="set-explorer"><span><b>Open transactions on mempool.space</b><small>Tap a transaction in Activity to see it there. Off, the tap copies its ID instead.</small></span></label>
+          <label class="radio"><input type="checkbox" id="set-explorer"><span><b>Open transactions in an explorer</b><small>Tap a transaction in Activity to see it there. Off, the tap copies a link to mempool.space's onion site, to paste into Tor Browser.</small></span></label>
         </div>
+        <label class="field"><span>Your own explorer</span><input id="set-explorer-url" spellcheck="false" autocomplete="off" placeholder="mempool.space"></label>
+        <p class="field-hint">Your node's mempool, like <code>http://umbrel.local:3006</code>, opened instead of mempool.space, so no outside site sees which transactions you look at. Empty: mempool.space.</p>
         <p class="note" id="set-explorer-warn" hidden>This opens your browser, not Tor: mempool.space sees this computer's IP ask about your transactions, which can tie them to you. Dove itself still finds payments over Tor.</p>
       </div>
       <form id="pw-form" class="pw-zone">
@@ -435,6 +437,7 @@
           <button id="sent-copy" class="secondary copy"><svg><use href="#i-copy"/></svg><span>Copy transaction ID</span></button>
         </div>
         <button id="sent-explorer" class="link center-block"><span>View on mempool.space</span></button>
+        <button id="sent-onion" class="link center-block" hidden><span>Copy Tor Browser link</span></button>
         <p class="hint" id="sent-explorer-hint">Opens in your browser, not over Tor: mempool.space sees this computer's IP ask for this transaction.</p>
       </div>
       <div class="actions">

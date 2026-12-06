@@ -299,10 +299,13 @@ function renderOverview(o) {
         li.title = "View on mempool.space (in your browser, not over Tor)";
         li.onclick = () => window.__TAURI__.opener.openUrl(url).catch(error);
       } else {
-        // links off (over Tor): the tap copies the ID, for Tor Browser or a node
-        li.title = "Copy the transaction ID";
+        // links off (over Tor): the tap copies its mempool.space onion link,
+        // for Tor Browser, or the bare ID where there's none
+        const onion = onionUrl(t.txid);
+        li.title = onion ? "Copy a link for Tor Browser (mempool.space's onion site)" : "Copy the transaction ID";
         li.onclick = async () => {
-          li.querySelector(".what small").textContent = (await copyText(t.txid)) ? "Transaction ID copied" : "Couldn't copy";
+          const ok = await copyText(onion || t.txid);
+          li.querySelector(".what small").textContent = !ok ? "Couldn't copy" : onion ? "Tor Browser link copied" : "Transaction ID copied";
           setTimeout(() => renderOverview(current), 1200);
         };
       }
@@ -775,7 +778,8 @@ $("w-settings").onclick = () => {
   pickSetServer(modeOf(server));
   $("set-ok").hidden = true;
   $("set-explorer").checked = explorerOn();
-  $("set-explorer-warn").hidden = !(explorerOn() && usesTor());
+  $("set-explorer-url").value = explorerBase();
+  $("set-explorer-warn").hidden = !explorerLeaks();
   $("set-backup").hidden = !current?.multisig;
   passwordSection();
 };
@@ -839,7 +843,7 @@ function pickSetServer(kind) {
   for (const r of document.querySelectorAll("[name=set-mode]")) r.checked = r.value === kind;
   $("set-own").hidden = kind !== "own";
   // picking Private turns transaction links off on Save: say so first
-  $("set-tor-note").hidden = !(kind === "private" && explorerOn() && modeOf(server) !== "private");
+  $("set-tor-note").hidden = !(kind === "private" && explorerOn() && !explorerBase() && modeOf(server) !== "private");
 }
 for (const r of document.querySelectorAll("[name=set-mode]"))
   r.onchange = () => {
@@ -857,9 +861,9 @@ $("set-form").onsubmit = async (ev) => {
     server = next;
     renderConn();
     // over Tor now: transaction links go off (the note said so)
-    if (usesTor() && explorerOn() && setServer === "private") setExplorer(false);
+    if (usesTor() && explorerLeaks() && setServer === "private") setExplorer(false);
     $("set-tor-note").hidden = true;
-    $("set-explorer-warn").hidden = !(explorerOn() && usesTor());
+    $("set-explorer-warn").hidden = !explorerLeaks();
     $("set-ok").textContent = r
       ? `Connected and saved. Fees now ${r.fast} / ${r.normal} / ${r.slow} sat/vB.`
       : "Saved. Dove now finds your payments on the Bitcoin network.";
@@ -1234,22 +1238,54 @@ $("sign-paste-item").onclick = () => {
 // Transaction links (fork): off by default while Dove finds payments over
 // Tor, since mempool.space would see this computer's IP ask for them.
 const usesTor = () => modeOf(server) === "private" || server.proxy.trim() === "tor";
+// An explorer of your own (a node's mempool, say), instead of mempool.space.
+const explorerBase = () => localStorage.getItem("dove.explorerBase") || "";
+const NET_PATH = { bitcoin: "", signet: "signet/", testnet: "testnet/", testnet4: "testnet4/" };
+// mempool.space's own onion service (as in the mempool/mempool repository),
+// to paste into Tor Browser: the transaction without this computer's IP
+const MEMPOOL_ONION = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion";
+function onionUrl(txid) {
+  const path = NET_PATH[current?.network];
+  return path === undefined ? null : `${MEMPOOL_ONION}/${path}tx/${txid}`;
+}
 const explorerOn = () => {
   const v = localStorage.getItem("dove.explorer");
   return v === null ? !usesTor() : v === "on";
 };
+// the browser goes around Tor only to mempool.space: your own explorer is yours
+const explorerLeaks = () => explorerOn() && usesTor() && !explorerBase();
 function setExplorer(on) {
   localStorage.setItem("dove.explorer", on ? "on" : "off");
   $("set-explorer").checked = on;
-  $("set-explorer-warn").hidden = !(on && usesTor());
+  $("set-explorer-warn").hidden = !explorerLeaks();
   if (current) renderOverview(current);
 }
+$("set-explorer-url").onchange = () => {
+  const raw = $("set-explorer-url").value.trim().replace(/\/+$/, "");
+  if (raw && !/^https?:\/\/[^\s/]+/i.test(raw)) {
+    error("Enter the explorer's address with http:// or https://, like http://umbrel.local:3006");
+    return;
+  }
+  error("");
+  if (raw) localStorage.setItem("dove.explorerBase", raw);
+  else localStorage.removeItem("dove.explorerBase");
+  $("set-explorer-url").value = raw;
+  // naming your own explorer means you want the links
+  setExplorer(raw ? true : explorerOn());
+};
 $("set-explorer").onchange = () => setExplorer($("set-explorer").checked);
 function explorerUrl(txid) {
   if (!explorerOn()) return null;
+  // your own explorer serves its one network at its root
+  if (explorerBase()) return `${explorerBase()}/tx/${txid}`;
   const path = { bitcoin: "", signet: "signet/", testnet: "testnet/", testnet4: "testnet4/" }[current?.network];
   return path === undefined ? null : `https://mempool.space/${path}tx/${txid}`;
 }
+$("sent-onion").onclick = async () => {
+  const label = $("sent-onion").querySelector("span");
+  label.textContent = (await copyText(onionUrl($("sent-copy").dataset.text))) ? "Copied: paste it into Tor Browser" : "Couldn't copy";
+  setTimeout(() => (label.textContent = "Copy Tor Browser link"), 2400);
+};
 $("sent-explorer").onclick = () => {
   const url = explorerUrl($("sent-copy").dataset.text);
   if (url) window.__TAURI__.opener.openUrl(url).catch(error);
@@ -1285,7 +1321,11 @@ async function broadcast(viaServer) {
     // right after the broadcast ties its IP to the transaction, which is
     // what sending over Tor avoids. The fork offers mempool.space with that
     // said under the button; the choice is the user's.
-    $("sent-explorer").hidden = $("sent-explorer-hint").hidden = !explorerUrl(txid);
+    $("sent-explorer").hidden = !explorerUrl(txid);
+    // only mempool.space is reached around Tor; your own explorer isn't
+    $("sent-explorer-hint").hidden = !explorerUrl(txid) || !!explorerBase();
+    $("sent-explorer").querySelector("span").textContent = explorerBase() ? "View in your explorer" : "View on mempool.space";
+    $("sent-onion").hidden = !onionUrl(txid) || !!explorerBase();
     sync();
   } catch (_) {
     // shown in the error line; Tor may be blocked here, so offer the server,
