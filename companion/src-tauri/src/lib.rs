@@ -791,6 +791,34 @@ pub fn receive_address(wallet: &mut Wallet) -> bdk_wallet::AddressInfo {
     wallet.reveal_next_address(KeychainKind::External)
 }
 
+/// One receive address handed out so far (fork): its index, whether any
+/// payment to it was seen, and what of it is still unspent.
+#[derive(Serialize, Clone)]
+pub struct AddressRow {
+    pub index: u32,
+    pub address: String,
+    pub used: bool,
+    pub balance_sat: u64,
+}
+
+/// Every receive address handed out so far, newest first (fork).
+pub fn receive_addresses(wallet: &Wallet) -> Vec<AddressRow> {
+    let Some(last) = wallet.derivation_index(KeychainKind::External) else { return vec![] };
+    let mut balance = std::collections::HashMap::<u32, u64>::new();
+    for o in wallet.list_unspent().filter(|o| o.keychain == KeychainKind::External) {
+        *balance.entry(o.derivation_index).or_default() += o.txout.value.to_sat();
+    }
+    (0..=last)
+        .rev()
+        .map(|i| AddressRow {
+            index: i,
+            address: wallet.peek_address(KeychainKind::External, i).address.to_string(),
+            used: wallet.spk_index().is_used(KeychainKind::External, i),
+            balance_sat: balance.get(&i).copied().unwrap_or(0),
+        })
+        .collect()
+}
+
 /// A fresh address for the next payer, unless GAP_LIMIT are already waiting
 /// unused: past that, a restore elsewhere could miss coins sent to it.
 pub fn new_receive_address(wallet: &mut Wallet) -> Res<bdk_wallet::AddressInfo> {
@@ -868,6 +896,9 @@ pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_pe
     if amount_sat.is_some_and(|a| a < min) {
         return Err(format!("That's too small to send. The minimum to this address is ₿{min}."));
     }
+    if amount_sat.is_none() && wallet.list_unspent().next().is_none() {
+        return Err("There's nothing to send: the wallet has no coins.".into());
+    }
     let fee_rate = fee_rate(sat_per_vb)?;
     let mut builder = wallet.build_tx();
     match amount_sat {
@@ -875,9 +906,6 @@ pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_pe
             builder.add_recipient(address.script_pubkey(), Amount::from_sat(a));
         }
         None => {
-            if wallet.list_unspent().next().is_none() {
-                return Err("There's nothing to send: the wallet has no coins.".into());
-            }
             builder.drain_wallet().drain_to(address.script_pubkey());
         }
     }
@@ -1594,6 +1622,19 @@ mod tests {
     }
 
     #[test]
+    fn the_address_list_shows_each_one_handed_out() {
+        let mut w = abandon_account().wallet().unwrap();
+        assert!(receive_addresses(&w).is_empty());
+        fund_for_demo(&mut w, 10_000); // pays #0
+        new_receive_address(&mut w).unwrap();
+        new_receive_address(&mut w).unwrap();
+        let rows = receive_addresses(&w);
+        let seen: Vec<_> = rows.iter().map(|r| (r.index, r.used, r.balance_sat)).collect();
+        assert_eq!(seen, [(2, false, 0), (1, false, 0), (0, true, 10_000)]);
+        assert_eq!(rows[2].address, w.peek_address(KeychainKind::External, 0).address.to_string());
+    }
+
+    #[test]
     fn a_paid_newest_address_is_replaced() {
         let mut w = abandon_account().wallet().unwrap();
         fund_for_demo(&mut w, 10_000); // pays #0, as a sync would find it
@@ -1857,7 +1898,8 @@ mod tests {
     fn send_all_spends_every_coin_with_no_change() {
         let mut w = abandon_account().wallet().unwrap();
         fund_for_demo(&mut w, 100_000);
-        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let to = w.peek_address(KeychainKind::External, 5).address.to_string();
+        let to = to.as_str();
         let psbt = build_send(&mut w, to, None, 2.0).unwrap();
         let r = review(&w, &psbt, 1);
         assert_eq!(r.recipients.len(), 1);

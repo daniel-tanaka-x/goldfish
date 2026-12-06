@@ -211,7 +211,10 @@ function renderOverview(o) {
         const b = document.createElement("button");
         b.className = "bump";
         b.innerHTML = `<svg><use href="#i-zap"/></svg>Speed up`;
-        b.onclick = () => openBump(t);
+        b.onclick = (e) => {
+          e.stopPropagation();
+          openBump(t);
+        };
         li.querySelector(".right").append(b);
       }
       if (incoming) {
@@ -226,6 +229,12 @@ function renderOverview(o) {
         !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "",
       ].filter(Boolean).join(" · ");
       li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
+      const url = explorerUrl(t.txid);
+      if (url) {
+        li.classList.add("tx-link");
+        li.title = "View on mempool.space (in your browser, not over Tor)";
+        li.onclick = () => window.__TAURI__.opener.openUrl(url).catch(error);
+      }
       return li;
     }),
   );
@@ -586,6 +595,7 @@ async function skipScan() {
   sync();
 }
 $("w-receive").onclick = async () => {
+  addressList(false);
   showReceive(await call("receive_address"));
   show("receive");
 };
@@ -600,7 +610,38 @@ $("r-new").onclick = async () => {
     $("r-new").querySelector("span").textContent = "New address";
   }
 };
+// Every address handed out so far (fork): index, used or not, unspent
+// balance. Tap one to copy it.
+async function renderAddressList() {
+  const rows = await call("receive_list");
+  $("r-list").replaceChildren(
+    ...rows.map((a) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="what"><span></span><small class="mono"></small></span><span class="right"><span class="amt"></span></span>`;
+      li.querySelector(".what span").textContent = `#${a.index} · ${a.used ? "Used" : "Unused"}`;
+      const short = a.address.slice(0, 10) + "…" + a.address.slice(-8);
+      li.querySelector(".what small").textContent = short;
+      li.title = a.address;
+      const amt = li.querySelector(".amt");
+      amt.textContent = btc(a.balance_sat);
+      amt.classList.toggle("zero", !a.balance_sat);
+      li.onclick = async () => {
+        li.querySelector(".what small").textContent = (await copyText(a.address)) ? "Copied" : "Couldn't copy";
+        setTimeout(() => (li.querySelector(".what small").textContent = short), 900);
+      };
+      return li;
+    }),
+  );
+}
+function addressList(open) {
+  $("r-list").hidden = !open;
+  $("r-all").setAttribute("aria-expanded", open);
+  $("r-all").querySelector("span").textContent = open ? "Hide addresses" : "All addresses";
+  if (open) renderAddressList().catch(error);
+}
+$("r-all").onclick = () => addressList($("r-list").hidden);
 function showReceive(r) {
+  if (!$("r-list").hidden) renderAddressList().catch(error);
   $("r-label").textContent = `Address #${r.index}`;
   renderAddress(r, "r-qr", "r-addr");
   $("r-copy").dataset.text = r.address;
@@ -990,6 +1031,17 @@ $("sign-paste-item").onclick = () => {
   if (!$("sign-paste").hidden) $("sign-text").focus();
 };
 
+// mempool.space for a transaction (fork). Opened in the browser, not over
+// Tor, so the page says so.
+function explorerUrl(txid) {
+  const path = { bitcoin: "", signet: "signet/", testnet: "testnet/", testnet4: "testnet4/" }[current?.network];
+  return path === undefined ? null : `https://mempool.space/${path}tx/${txid}`;
+}
+$("sent-explorer").onclick = () => {
+  const url = explorerUrl($("sent-copy").dataset.text);
+  if (url) window.__TAURI__.opener.openUrl(url).catch(error);
+};
+
 // ---- broadcast
 function openReady() {
   show("ready");
@@ -1016,9 +1068,11 @@ async function broadcast(viaServer) {
     show("sent");
     $("sent-txid").textContent = groups(txid);
     $("sent-copy").dataset.text = txid;
-    // No link to a block explorer: opening it from this computer right
-    // after the broadcast would tie its IP to the transaction, which is
-    // what sending over Tor avoids. The ID can be looked up anywhere.
+    // Upstream leaves out an explorer link: opening it from this computer
+    // right after the broadcast ties its IP to the transaction, which is
+    // what sending over Tor avoids. The fork offers mempool.space with that
+    // said under the button; the choice is the user's.
+    $("sent-explorer").hidden = !explorerUrl(txid);
     sync();
   } catch (_) {
     // shown in the error line; Tor may be blocked here, so offer the server,

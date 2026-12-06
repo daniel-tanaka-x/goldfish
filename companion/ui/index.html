@@ -204,7 +204,9 @@
         <button id="r-copy" class="primary wide copy"><svg><use href="#i-copy"/></svg><span>Copy address</span></button>
         <button id="r-new" class="link center-block"><svg><use href="#i-plus"/></svg><span>New address</span></button>
         <p id="r-full" class="hint" hidden>That's 20 unused addresses in a row, as far as wallets look. Once one gets paid, you can make more.</p>
+        <button id="r-all" class="link center-block" aria-expanded="false"><svg><use href="#i-sync"/></svg><span>All addresses</span></button>
       </div>
+      <ul id="r-list" class="card list addrs" hidden></ul>
     </section>
 
     <!-- Send -->
@@ -403,6 +405,8 @@
         <div class="row">
           <button id="sent-copy" class="secondary copy"><svg><use href="#i-copy"/></svg><span>Copy transaction ID</span></button>
         </div>
+        <button id="sent-explorer" class="link center-block"><span>View on mempool.space</span></button>
+        <p class="hint">Opens in your browser, not over Tor: mempool.space sees this computer's IP ask for this transaction.</p>
       </div>
       <div class="actions">
         <button class="primary wide back">Done</button>

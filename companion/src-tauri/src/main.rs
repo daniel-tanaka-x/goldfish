@@ -465,6 +465,14 @@ fn show_receive(handle: AppHandle, state: State<Shared>, pick: fn(&mut Wallet) -
     Ok(receive)
 }
 
+/// Every receive address handed out so far (fork).
+#[tauri::command]
+fn receive_list(state: State<Shared>) -> Res<Vec<companion::AddressRow>> {
+    let mut app = state.lock().unwrap();
+    let (_, w) = loaded(&mut app)?;
+    Ok(companion::receive_addresses(w))
+}
+
 #[tauri::command(async)]
 fn receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> {
     show_receive(handle, state, |w| Ok(companion::receive_address(w)))
@@ -776,6 +784,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             startup,
+            receive_list,
             unlock,
             start_over,
             set_password,
