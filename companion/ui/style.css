@@ -125,6 +125,16 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .coins .what small { font: 400 12px/1.4 var(--mono); color: var(--text-3); }
 .coins .amt { font: 600 15px/1.4 var(--mono); white-space: nowrap; }
 .coins .tag { font: 600 11px/1 var(--sans); color: var(--amber); margin-left: 6px; }
+.list-actions { display: flex; gap: 14px; align-items: center; }
+.label-btn { flex: none; background: none; border: 0; padding: 4px; color: var(--text-3); cursor: pointer; border-radius: 6px; display: inline-flex; }
+.label-btn:hover { color: var(--text); background: var(--surface-2); }
+.label-btn svg { width: 15px; height: 15px; }
+.label-edit { font: inherit; font-size: 14px; width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.addrs .name { display: block; font: 600 14px/1.4 var(--sans); color: var(--text); }
+.coins .freeze { flex: none; display: inline-flex; align-items: center; gap: 4px; background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 8px; font: 600 11px/1 var(--sans); color: var(--text-3); cursor: pointer; }
+.coins .freeze svg { width: 13px; height: 13px; }
+.coins .freeze[aria-pressed="true"] { color: var(--accent); background: var(--accent-dim); }
+.coins li.frozen .amt { color: var(--text-3); }
 .addrs { margin-top: 8px; padding: 0 14px; }
 .addrs li { cursor: pointer; align-items: flex-start; }
 .addrs .idx { font: 600 13px/1 var(--mono); color: var(--text-2); background: var(--surface-2); border-radius: 8px; padding: 6px 7px; min-width: 34px; text-align: center; }

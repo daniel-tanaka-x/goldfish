@@ -181,6 +181,63 @@ listen("preview", ({ payload: p }) => {
   }
 });
 
+// Labels and frozen coins (fork): kept with the settings, so they're
+// locked with the password too. Shown wherever a tx, address or coin is.
+let notes = { labels: {}, frozen: [] };
+const labelOf = (kind, id) => notes.labels[`${kind}:${id}`] || "";
+const isFrozen = (outpoint) => notes.frozen.includes(outpoint);
+async function loadNotes() {
+  try {
+    notes = await invoke("notes");
+  } catch (_) {
+    return;
+  }
+  if (current) renderOverview(current);
+}
+// Edit a label in place: `text` is the element showing it. Enter or leaving
+// the field saves, Escape keeps the old one. Empty removes it.
+function editLabel(text, kind, id, done) {
+  const input = document.createElement("input");
+  input.className = "label-edit";
+  input.maxLength = 200;
+  input.value = labelOf(kind, id);
+  input.placeholder = kind === "tx" ? "Label, like “rent” or “from Alice”" : "Label, like “from the exchange”";
+  input.onclick = (e) => e.stopPropagation();
+  let finished = false;
+  const finish = async (save) => {
+    if (finished) return;
+    finished = true;
+    if (save && input.value.trim() !== labelOf(kind, id)) {
+      try {
+        await call("set_label", { kind, id, text: input.value });
+        notes.labels[`${kind}:${id}`] = input.value.trim();
+        if (!input.value.trim()) delete notes.labels[`${kind}:${id}`];
+      } catch (_) {}
+    }
+    done();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  };
+  input.onblur = () => finish(true);
+  text.replaceWith(input);
+  input.focus();
+}
+function labelButton(onclick) {
+  const b = document.createElement("button");
+  b.className = "label-btn";
+  b.type = "button";
+  b.title = "Label";
+  b.setAttribute("aria-label", "Label");
+  b.innerHTML = `<svg><use href="#i-tag"/></svg>`;
+  b.onclick = (e) => {
+    e.stopPropagation();
+    onclick();
+  };
+  return b;
+}
+
 function renderOverview(o) {
   current = o;
   // "2 of 3" (+ " multisig" where there's room), or the single key's fingerprint
@@ -222,13 +279,20 @@ function renderOverview(o) {
         li.querySelector("use").setAttribute("href", "#i-in");
         li.querySelector(".amt").classList.add("in");
       }
-      li.querySelector(".what span").textContent = (incoming ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
+      const kindText = (incoming ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
+      const label = labelOf("tx", t.txid);
+      // a label takes the first line; what it was moves to the second
+      li.querySelector(".what span").textContent = label || kindText;
       li.querySelector(".what small").textContent = [
+        label ? kindText : "",
         shortId(t.txid),
         when(t.time),
         !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "",
       ].filter(Boolean).join(" · ");
       li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
+      li.querySelector(".what").after(
+        labelButton(() => editLabel(li.querySelector(".what span"), "tx", t.txid, () => renderOverview(current))),
+      );
       const url = explorerUrl(t.txid);
       if (url) {
         li.classList.add("tx-link");
@@ -325,6 +389,7 @@ function renderEmpty() {
 function linked(o) {
   syncState = "syncing";
   renderOverview(o);
+  loadNotes();
   show("wallet");
   sync();
 }
@@ -448,6 +513,7 @@ $("link-paste-toggle").onclick = () => linkPanel("paste");
 // linked: render it, then on to the backup (multisig) or password step
 function linkedFirst(o) {
   renderOverview(o);
+  loadNotes();
   wzMultisig = !!o.multisig; // a descriptor pasted as one signer's key is multisig too
   step(wzMultisig ? "backup" : hasPassword ? "done" : "password");
 }
@@ -613,10 +679,14 @@ $("r-new").onclick = async () => {
 // coins first with their full address and balance. Tap one to copy it.
 function addressRow(a) {
   const li = document.createElement("li");
-  li.innerHTML = `<span class="idx"></span><span class="what"><span class="full"></span><small class="state"></small></span><span class="amt"></span>`;
+  li.innerHTML = `<span class="idx"></span><span class="what"><b class="name"></b><span class="full"></span><small class="state"></small></span><span class="amt"></span>`;
   li.querySelector(".idx").textContent = `#${a.index}`;
+  const name = li.querySelector(".name");
+  name.textContent = labelOf("addr", a.address);
+  name.hidden = !name.textContent;
   li.querySelector(".full").textContent = a.address.match(/.{1,4}/g).join(" ");
-  const state = a.balance_sat ? "Holds coins" : a.used ? "Used, now empty" : "Not used yet";
+  const frozen = a.frozen ? " · frozen" : "";
+  const state = (a.balance_sat ? "Holds coins" : a.used ? "Used, now empty" : "Not used yet") + frozen;
   li.querySelector(".state").textContent = state;
   const amt = li.querySelector(".amt");
   if (a.balance_sat) {
@@ -625,6 +695,12 @@ function addressRow(a) {
     s.textContent = inBtc(a.balance_sat);
     amt.append(s);
   }
+  li.querySelector(".what").after(
+    labelButton(() => {
+      name.hidden = false;
+      editLabel(name, "addr", a.address, () => openAddresses().catch(() => {}));
+    }),
+  );
   li.onclick = async () => {
     li.querySelector(".state").textContent = (await copyText(a.address)) ? "Copied" : "Couldn't copy";
     setTimeout(() => (li.querySelector(".state").textContent = state), 900);
@@ -632,7 +708,9 @@ function addressRow(a) {
   return li;
 }
 async function openAddresses() {
-  const rows = await call("receive_list");
+  const [rows, coins_] = await Promise.all([call("receive_list"), call("list_coins")]);
+  // an address with a frozen coin says so
+  for (const a of rows) a.frozen = coins_.some((c) => !c.change && c.address === a.address && isFrozen(c.outpoint));
   const coins = rows.filter((a) => a.balance_sat).sort((x, y) => y.balance_sat - x.balance_sat);
   const rest = rows.filter((a) => !a.balance_sat);
   const total = coins.reduce((s, a) => s + a.balance_sat, 0);
@@ -872,9 +950,10 @@ const pickedCoins = () => [...document.querySelectorAll("#s-coins input:checked"
 function coinSummary() {
   const picked = pickedCoins();
   const sum = coinList.filter((c) => picked.includes(c.outpoint)).reduce((s, c) => s + c.value_sat, 0);
+  const frozen = notes.frozen.length;
   $("s-coins-sum").textContent = picked.length
     ? `Coins: ${picked.length} of ${coinList.length} picked · ${btc(sum)}`
-    : "Coins: picked automatically";
+    : `Coins: picked automatically${frozen ? ` · ${frozen} frozen left out` : ""}`;
 }
 function resetCoins() {
   coinList = [];
@@ -905,7 +984,35 @@ $("s-coins-btn").onclick = async () => {
         }
       };
       const head = li.querySelector(".what span");
-      head.textContent = c.change ? "Change" : `Address #${c.index}`;
+      const label = labelOf("addr", c.address);
+      head.textContent = (c.change ? "Change" : `Address #${c.index}`) + (label ? ` · ${label}` : "");
+      // Freeze (fork): Send leaves a frozen coin alone unless it's ticked here.
+      const freeze = document.createElement("button");
+      freeze.type = "button";
+      freeze.className = "freeze";
+      const paint = () => {
+        const on = isFrozen(c.outpoint);
+        freeze.setAttribute("aria-pressed", on);
+        freeze.innerHTML = `<svg><use href="#i-snow"/></svg><span>${on ? "Frozen" : "Freeze"}</span>`;
+        freeze.title = on
+          ? "Frozen: Send won't spend it unless you tick it here. Tap to unfreeze."
+          : "Freeze: Send won't spend it unless you tick it here.";
+        li.classList.toggle("frozen", on);
+      };
+      paint();
+      freeze.onclick = async (e) => {
+        e.stopPropagation();
+        const on = !isFrozen(c.outpoint);
+        try {
+          await call("set_frozen", { outpoint: c.outpoint, frozen: on });
+        } catch (_) {
+          return;
+        }
+        notes.frozen = on ? [...notes.frozen, c.outpoint] : notes.frozen.filter((o) => o !== c.outpoint);
+        paint();
+        coinSummary();
+      };
+      li.querySelector(".amt").after(freeze);
       if (!c.confirmed) {
         const t = document.createElement("span");
         t.className = "tag";
@@ -1297,6 +1404,25 @@ for (const b of document.querySelectorAll("button[data-backup]")) {
     }
   };
 }
+
+// ---- history as CSV (fork): for a spreadsheet or taxes. UTC times, sats.
+$("w-csv").onclick = async () => {
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  try {
+    const path = await window.__TAURI__.dialog.save({
+      defaultPath: `dove-history-${date}.csv`,
+      filters: [{ name: "CSV", extensions: ["csv"] }],
+    });
+    if (!path) return;
+    await call("save_history_csv", { path });
+    const label = $("w-csv").querySelector("span");
+    label.textContent = "Saved";
+    setTimeout(() => (label.textContent = "CSV"), 2000);
+  } catch (e) {
+    error(e);
+  }
+};
 
 // ---- start: reopen the saved wallet, if any
 invoke("startup")

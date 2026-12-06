@@ -4,6 +4,7 @@
 
 use std::sync::Mutex;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use bdk_wallet::bitcoin::{Psbt, Transaction};
@@ -34,6 +35,12 @@ struct Settings {
     /// older one again before any coins have reached it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receive_index: Option<u32>,
+    /// The user's notes (fork): "tx:<txid>" or "addr:<address>" to text.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    labels: BTreeMap<String, String>,
+    /// Coins ("txid:vout") Send leaves alone unless picked by hand (fork).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    frozen: BTreeSet<String>,
 }
 
 /// Move the wallet's changes since the last call into the saved settings.
@@ -325,6 +332,8 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
         (app.settings.key, app.settings.receive_index) = (None, None);
         app.settings.chain = None;
         app.settings.new_wallet = false;
+        app.settings.labels.clear();
+        app.settings.frozen.clear();
     }
     save_settings(&handle)
 }
@@ -473,6 +482,66 @@ fn list_coins(state: State<Shared>) -> Res<Vec<companion::Coin>> {
     Ok(companion::coins(w))
 }
 
+/// The user's labels and frozen coins (fork).
+#[derive(Serialize)]
+struct Notes {
+    labels: BTreeMap<String, String>,
+    frozen: BTreeSet<String>,
+}
+
+#[tauri::command]
+fn notes(state: State<Shared>) -> Res<Notes> {
+    let app = state.lock().unwrap();
+    unlocked(&app)?;
+    Ok(Notes { labels: app.settings.labels.clone(), frozen: app.settings.frozen.clone() })
+}
+
+/// Label a transaction ("tx") or an address ("addr"); empty text removes it.
+#[tauri::command]
+fn set_label(kind: String, id: String, text: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    if kind != "tx" && kind != "addr" {
+        return Err("unknown label kind".into());
+    }
+    let text = text.trim().chars().take(200).collect::<String>();
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        let key = format!("{kind}:{}", id.trim());
+        if text.is_empty() {
+            app.settings.labels.remove(&key);
+        } else {
+            app.settings.labels.insert(key, text);
+        }
+    }
+    save_settings(&handle)
+}
+
+/// Freeze a coin so Send leaves it alone, or thaw it.
+#[tauri::command]
+fn set_frozen(outpoint: String, frozen: bool, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    outpoint.parse::<bdk_wallet::bitcoin::OutPoint>().map_err(|e| e.to_string())?;
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        if frozen {
+            app.settings.frozen.insert(outpoint);
+        } else {
+            app.settings.frozen.remove(&outpoint);
+        }
+    }
+    save_settings(&handle)
+}
+
+/// Write the history as CSV to `path` (fork).
+#[tauri::command]
+fn save_history_csv(path: String, state: State<Shared>) -> Res<()> {
+    let mut app = state.lock().unwrap();
+    let labels = app.settings.labels.clone();
+    let (_, w) = loaded(&mut app)?;
+    let csv = companion::history_csv(w, &labels);
+    std::fs::write(with_extension(path, "csv"), csv).map_err(|e| format!("Couldn't save the file: {e}"))
+}
+
 /// Every receive address handed out so far (fork).
 #[tauri::command]
 fn receive_list(state: State<Shared>) -> Res<Vec<companion::AddressRow>> {
@@ -494,9 +563,10 @@ fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> 
 #[tauri::command]
 fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Option<Vec<String>>, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
-    let (_, w) = loaded(&mut app)?;
     // no amount: send everything; coins: only these (fork)
-    let psbt = companion::build_send(w, &to, amount_sat, sat_per_vb, coins.as_deref())?;
+    let frozen: Vec<String> = app.settings.frozen.iter().cloned().collect();
+    let (_, w) = loaded(&mut app)?;
+    let psbt = companion::build_send(w, &to, amount_sat, sat_per_vb, coins.as_deref(), &frozen)?;
     to_sign(&mut app, psbt)
 }
 
@@ -794,6 +864,10 @@ fn main() {
             startup,
             receive_list,
             list_coins,
+            notes,
+            set_label,
+            set_frozen,
+            save_history_csv,
             unlock,
             start_over,
             set_password,

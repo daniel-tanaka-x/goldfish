@@ -763,6 +763,82 @@ pub fn overview(account: &Account, wallet: &Wallet) -> Overview {
     }
 }
 
+/// The history as CSV, for a spreadsheet or taxes (fork): one row per
+/// transaction, oldest first, amounts in sats, times in UTC. `labels` holds
+/// the user's notes, keyed "tx:<txid>".
+pub fn history_csv(wallet: &Wallet, labels: &std::collections::BTreeMap<String, String>) -> String {
+    let mut rows: Vec<(Option<u64>, String)> = wallet
+        .transactions()
+        .map(|t| {
+            let tx = &t.tx_node.tx;
+            let txid = t.tx_node.txid.to_string();
+            let (sent, received) = wallet.sent_and_received(tx);
+            let net = received.to_sat() as i64 - sent.to_sat() as i64;
+            let (confirmed, height, time) = match &t.chain_position {
+                bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => {
+                    (true, Some(anchor.block_id.height), Some(anchor.confirmation_time))
+                }
+                bdk_wallet::chain::ChainPosition::Unconfirmed { first_seen, last_seen } => (false, None, first_seen.or(*last_seen)),
+            };
+            // the fee is ours to pay only when we spent
+            let fee = if sent.to_sat() > 0 { wallet.calculate_fee(tx).ok().map(|f| f.to_sat()) } else { None };
+            let rate = if sent.to_sat() > 0 { wallet.calculate_fee_rate(tx).ok().map(sat_per_vb) } else { None };
+            let line = [
+                time.map(utc_time).unwrap_or_default(),
+                txid.clone(),
+                if net >= 0 { "in".into() } else { "out".into() },
+                net.to_string(),
+                fee.map(|f| f.to_string()).unwrap_or_default(),
+                rate.map(|r| format!("{r:.1}")).unwrap_or_default(),
+                if confirmed { "yes".into() } else { "no".into() },
+                height.map(|h| h.to_string()).unwrap_or_default(),
+                csv_field(labels.get(&format!("tx:{txid}")).map(String::as_str).unwrap_or("")),
+            ]
+            .join(",");
+            (time, line)
+        })
+        .collect();
+    // oldest first, pending (no time yet) last
+    rows.sort_by_key(|(t, _)| t.unwrap_or(u64::MAX));
+    let mut out = String::from("date_utc,txid,direction,amount_sat,fee_sat,fee_rate_sat_vb,confirmed,block_height,label\n");
+    for (_, line) in rows {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
+/// One CSV field: quoted when it needs it, and never read as a formula by a
+/// spreadsheet (a leading = + - @ gets a ').
+fn csv_field(text: &str) -> String {
+    let mut t = text.replace(['\r', '\n'], " ");
+    if t.starts_with(['=', '+', '-', '@']) {
+        t.insert(0, '\'');
+    }
+    if t.contains([',', '"']) || t.starts_with(' ') || t.ends_with(' ') {
+        format!("\"{}\"", t.replace('"', "\"\""))
+    } else {
+        t
+    }
+}
+
+/// Unix seconds as "YYYY-MM-DD HH:MM:SS" in UTC.
+fn utc_time(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // days since 1970-01-01 to a civil date (Howard Hinnant's algorithm)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", rem / 3600, rem / 60 % 60, rem % 60)
+}
+
 // ------------------------------------------------------------ receiving
 
 /// Unused receive addresses in a row that other wallets, and a restore from
@@ -909,13 +985,14 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
-    build_send(wallet, to, Some(amount_sat), sat_per_vb, None)
+    build_send(wallet, to, Some(amount_sat), sat_per_vb, None, &[])
 }
 
 /// `amount_sat` None sends everything: every coin the wallet has, less the
 /// fee, to `to`, with no change (fork addition). `coins` (fork, coin
 /// control): spend only these ("txid:vout"); with no amount, all of them.
-pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64, coins: Option<&[String]>) -> Res<Psbt> {
+/// `frozen`: coins ("txid:vout") that are never spent unless picked by hand.
+pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64, coins: Option<&[String]>, frozen: &[String]) -> Res<Psbt> {
     let address = to
         .trim()
         .parse::<Address<_>>()
@@ -938,13 +1015,22 @@ pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_pe
             return Err("A coin you picked is spent or isn't in this wallet any more. Refresh and pick again.".into());
         }
     }
-    if amount_sat.is_none() && picked.is_none() && wallet.list_unspent().next().is_none() {
-        return Err("There's nothing to send: the wallet has no coins.".into());
+    // Frozen coins stay out unless picked by hand.
+    let frozen: Vec<OutPoint> = if picked.is_some() { vec![] } else { frozen.iter().filter_map(|s| s.parse().ok()).collect() };
+    if amount_sat.is_none() && picked.is_none() && !wallet.list_unspent().any(|o| !frozen.contains(&o.outpoint)) {
+        return Err(if wallet.list_unspent().next().is_none() {
+            "There's nothing to send: the wallet has no coins.".into()
+        } else {
+            "Every coin is frozen. Unfreeze one, or pick coins by hand.".into()
+        });
     }
     let fee_rate = fee_rate(sat_per_vb)?;
     let mut builder = wallet.build_tx();
     if let Some(p) = &picked {
         builder.add_utxos(p).map_err(err)?.manually_selected_only();
+    }
+    for o in &frozen {
+        builder.add_unspendable(*o);
     }
     match amount_sat {
         Some(a) => {
@@ -1680,20 +1766,65 @@ mod tests {
         let to = w.peek_address(KeychainKind::External, 7).address.to_string();
         let small = [list[1].outpoint.clone()];
         // an amount from the small coin only: one input, change back
-        let psbt = build_send(&mut w, &to, Some(20_000), 1.0, Some(&small)).unwrap();
+        let psbt = build_send(&mut w, &to, Some(20_000), 1.0, Some(&small), &[]).unwrap();
         assert_eq!(psbt.unsigned_tx.input.len(), 1);
         assert_eq!(psbt.unsigned_tx.input[0].previous_output.to_string(), small[0]);
         // everything from the small coin: one input, no change
-        let psbt = build_send(&mut w, &to, None, 1.0, Some(&small)).unwrap();
+        let psbt = build_send(&mut w, &to, None, 1.0, Some(&small), &[]).unwrap();
         let r = review(&w, &psbt, 1);
         assert_eq!((psbt.unsigned_tx.input.len(), r.change_sat), (1, 0));
         assert_eq!(r.recipients[0].sat + r.fee_sat, 50_000);
         // more than the picked coin holds: refused, the other coin isn't added
-        assert!(build_send(&mut w, &to, Some(60_000), 1.0, Some(&small)).unwrap_err().starts_with("Not enough bitcoin"));
+        assert!(build_send(&mut w, &to, Some(60_000), 1.0, Some(&small), &[]).unwrap_err().starts_with("Not enough bitcoin"));
         // nothing picked, or a coin that isn't ours
-        assert!(build_send(&mut w, &to, Some(1_000), 1.0, Some(&[])).is_err());
+        assert!(build_send(&mut w, &to, Some(1_000), 1.0, Some(&[]), &[]).is_err());
         let foreign = ["0707070707070707070707070707070707070707070707070707070707070707:9".to_string()];
-        assert!(build_send(&mut w, &to, Some(1_000), 1.0, Some(&foreign)).unwrap_err().contains("Refresh"));
+        assert!(build_send(&mut w, &to, Some(1_000), 1.0, Some(&foreign), &[]).unwrap_err().contains("Refresh"));
+    }
+
+    #[test]
+    fn the_history_exports_as_csv() {
+        assert_eq!(utc_time(0), "1970-01-01 00:00:00");
+        assert_eq!(utc_time(1_765_000_000), "2025-12-06 05:46:40");
+        assert_eq!(utc_time(951_782_400), "2000-02-29 00:00:00");
+        assert_eq!(csv_field("rent, March"), "\"rent, March\"");
+        assert_eq!(csv_field("=HYPERLINK(1)"), "'=HYPERLINK(1)");
+        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let txid = w.transactions().next().unwrap().tx_node.txid.to_string();
+        let labels = [(format!("tx:{txid}"), "from Alice, thanks".to_string())].into();
+        let csv = history_csv(&w, &labels);
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("date_utc,txid,"));
+        assert_eq!(lines[1], format!("1970-01-01 00:00:01,{txid},in,100000,,,yes,1000,\"from Alice, thanks\""));
+    }
+
+    #[test]
+    fn frozen_coins_stay_out_unless_picked() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let list = coins(&w);
+        let to = w.peek_address(KeychainKind::External, 7).address.to_string();
+        let big = [list[0].outpoint.clone()];
+        // the big coin frozen: an amount comes from the small one
+        let psbt = build_send(&mut w, &to, Some(20_000), 1.0, None, &big).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        assert_eq!(psbt.unsigned_tx.input[0].previous_output.to_string(), list[1].outpoint);
+        // more than the unfrozen coins hold: refused
+        assert!(build_send(&mut w, &to, Some(80_000), 1.0, None, &big).unwrap_err().starts_with("Not enough bitcoin"));
+        // send All leaves the frozen coin where it is
+        let psbt = build_send(&mut w, &to, None, 1.0, None, &big).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        assert_eq!(psbt.unsigned_tx.input[0].previous_output.to_string(), list[1].outpoint);
+        // both frozen: nothing to send all
+        let both = [list[0].outpoint.clone(), list[1].outpoint.clone()];
+        assert!(build_send(&mut w, &to, None, 1.0, None, &both).unwrap_err().contains("frozen"));
+        // picked by hand, a frozen coin is spent
+        let psbt = build_send(&mut w, &to, None, 1.0, Some(&big), &both).unwrap();
+        assert_eq!(psbt.unsigned_tx.input[0].previous_output.to_string(), big[0]);
     }
 
     #[test]
@@ -1975,7 +2106,7 @@ mod tests {
         fund_for_demo(&mut w, 100_000);
         let to = w.peek_address(KeychainKind::External, 5).address.to_string();
         let to = to.as_str();
-        let psbt = build_send(&mut w, to, None, 2.0, None).unwrap();
+        let psbt = build_send(&mut w, to, None, 2.0, None, &[]).unwrap();
         let r = review(&w, &psbt, 1);
         assert_eq!(r.recipients.len(), 1);
         assert_eq!(r.change_sat, 0);
@@ -1983,7 +2114,7 @@ mod tests {
         assert_eq!(psbt.inputs.len(), w.list_unspent().count());
         // nothing to send from an empty wallet
         let mut empty = abandon_account().wallet().unwrap();
-        assert!(build_send(&mut empty, to, None, 2.0, None).unwrap_err().contains("no coins"));
+        assert!(build_send(&mut empty, to, None, 2.0, None, &[]).unwrap_err().contains("no coins"));
     }
 
     #[test]

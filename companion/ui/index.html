@@ -33,6 +33,8 @@
       <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
       <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"/><path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+      <symbol id="i-snow" viewBox="0 0 24 24"><path d="M2 12h20"/><path d="M12 2v20"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></symbol>
       <symbol id="i-fingerprint" viewBox="0 0 24 24"><path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"/><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"/></symbol>
     </defs>
   </svg>
@@ -184,7 +186,10 @@
       <div class="wallet-main">
       <div class="list-head">
         <span class="label">Activity</span>
+        <span class="list-actions">
+        <button id="w-csv" class="link" title="Save the history as a CSV file (times in UTC, amounts in sats)"><svg><use href="#i-download"/></svg><span>CSV</span></button>
         <button id="w-sync" class="link"><svg><use href="#i-sync"/></svg><span>Refresh</span></button>
+        </span>
       </div>
       <ul id="txs" class="card list"></ul>
       <div id="txs-empty" class="card empty" aria-live="polite"></div>
@@ -217,7 +222,7 @@
       <ul id="ad-coins" class="card list addrs"></ul>
       <p class="label" id="ad-rest-h">Empty</p>
       <ul id="ad-rest" class="card list addrs"></ul>
-      <p class="hint">Tap an address to copy it. Receive addresses only: change from your own sends isn't listed here.</p>
+      <p class="hint">Tap an address to copy it, or the tag to label it. Receive addresses only: change from your own sends isn't listed here.</p>
     </section>
 
     <!-- Send -->

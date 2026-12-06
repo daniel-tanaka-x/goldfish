@@ -18,6 +18,14 @@ camera access, `GOLDFISH_CAMERA` is a camera number (0, the built-in one, by
 default), and Goldfish's update drive is looked for under `/Volumes`.
 Untested upstream; still not for real funds.
 
+Fork additions on every platform: send All (every coin, no change), an
+Addresses screen with each address's balance, mempool.space links (opened in
+the browser, not over Tor), coin control on Send, frozen coins (Send leaves
+them alone unless picked by hand), labels on transactions and addresses, and
+the history as a CSV file (UTC times, amounts in sats). Labels and frozen
+coins are kept in the settings file, locked with the password when one is
+set, and go with Forget wallet.
+
 ```bash
 xcode-select --install                       # once: Apple's build tools
 curl https://sh.rustup.rs -sSf | sh          # once: Rust
@@ -259,5 +267,5 @@ gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
 
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+Android/iOS builds, CPFP, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying.
