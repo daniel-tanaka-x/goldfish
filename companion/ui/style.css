@@ -117,6 +117,8 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .unit input { border: 0; background: none; }
 .unit b, .unit i { font: 500 15px/1 var(--mono); color: var(--text-3); padding: 0 14px; font-style: normal; }
 .unit b { padding-right: 0; }
+.unit .all { margin-right: 8px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+.unit .all[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .menu-wrap { position: relative; }
 .menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 240px; padding: 6px;

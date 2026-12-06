@@ -197,6 +197,9 @@ function renderOverview(o) {
   $("bal-pending").hidden = !o.pending_sat;
   // unconfirmed, either way: incoming, or the change of our own send
   $("bal-pending").textContent = `${btc(o.pending_sat)} unconfirmed`;
+  // A broadcast that reported an error can still have reached the network
+  // (fork): once the wallet sees the transaction, nothing is waiting.
+  if (waiting && o.txs.some((t) => t.txid === waiting)) waiting = null;
   $("w-waiting").hidden = !waiting;
   $("txs").replaceChildren(
     ...o.txs.map((t) => {
@@ -618,6 +621,7 @@ function renderAddress(r, qr, addr) {
 }
 $("w-send").onclick = () => {
   show("send");
+  sendAll(false);
   loadRates("s-rates", "s-fee");
 };
 $("conn").onclick = () => $("w-settings").click();
@@ -801,12 +805,24 @@ $("up-btn").onclick = async () => {
 };
 
 // ---- send
+// "All" (fork): every coin, less the fee, no change. The amount comes from
+// the review, which shows what's left after the fee.
+function sendAll(on) {
+  const amount = $("s-amount");
+  $("s-all").setAttribute("aria-pressed", on);
+  amount.disabled = on;
+  amount.required = !on;
+  amount.value = "";
+  amount.placeholder = on ? "Everything, less the fee" : "sats";
+}
+$("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
 $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  const all = $("s-all").getAttribute("aria-pressed") === "true";
   showReview(
     await call("create_send", {
       to: $("s-to").value.trim(),
-      amountSat: Number($("s-amount").value),
+      amountSat: all ? null : Number($("s-amount").value),
       satPerVb: Number($("s-fee").value),
     }),
   );

@@ -476,10 +476,11 @@ fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> 
 }
 
 #[tauri::command]
-fn create_send(to: String, amount_sat: u64, sat_per_vb: f64, state: State<Shared>) -> Res<Review> {
+fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
-    let psbt = build_psbt(w, &to, amount_sat, sat_per_vb)?;
+    // no amount: send everything (fork)
+    let psbt = companion::build_send(w, &to, amount_sat, sat_per_vb)?;
     to_sign(&mut app, psbt)
 }
 

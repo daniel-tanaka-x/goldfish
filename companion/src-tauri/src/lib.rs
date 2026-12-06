@@ -851,6 +851,12 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
+    build_send(wallet, to, Some(amount_sat), sat_per_vb)
+}
+
+/// `amount_sat` None sends everything: every coin the wallet has, less the
+/// fee, to `to`, with no change (fork addition).
+pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64) -> Res<Psbt> {
     let address = to
         .trim()
         .parse::<Address<_>>()
@@ -859,13 +865,23 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
         .map_err(err)?;
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
-    if amount_sat < min {
+    if amount_sat.is_some_and(|a| a < min) {
         return Err(format!("That's too small to send. The minimum to this address is ₿{min}."));
     }
     let fee_rate = fee_rate(sat_per_vb)?;
     let mut builder = wallet.build_tx();
+    match amount_sat {
+        Some(a) => {
+            builder.add_recipient(address.script_pubkey(), Amount::from_sat(a));
+        }
+        None => {
+            if wallet.list_unspent().next().is_none() {
+                return Err("There's nothing to send: the wallet has no coins.".into());
+            }
+            builder.drain_wallet().drain_to(address.script_pubkey());
+        }
+    }
     builder
-        .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
         // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
@@ -1836,6 +1852,22 @@ mod tests {
         assert!(build_psbt(&mut w, &to, 200_000, 1.0).unwrap_err().starts_with("Not enough bitcoin"));
     }
 
+
+    #[test]
+    fn send_all_spends_every_coin_with_no_change() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let psbt = build_send(&mut w, to, None, 2.0).unwrap();
+        let r = review(&w, &psbt, 1);
+        assert_eq!(r.recipients.len(), 1);
+        assert_eq!(r.change_sat, 0);
+        assert_eq!(r.recipients[0].sat + r.fee_sat, 100_000);
+        assert_eq!(psbt.inputs.len(), w.list_unspent().count());
+        // nothing to send from an empty wallet
+        let mut empty = abandon_account().wallet().unwrap();
+        assert!(build_send(&mut empty, to, None, 2.0).unwrap_err().contains("no coins"));
+    }
 
     #[test]
     fn a_bad_signature_is_refused() {
