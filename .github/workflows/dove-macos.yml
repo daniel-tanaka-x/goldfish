@@ -20,6 +20,10 @@ jobs:
   build:
     name: Build Dove.app and Dove.dmg
     runs-on: macos-15
+    env:
+      # The runner's Homebrew has xz; without this liblzma-sys links to
+      # /opt/homebrew/.../liblzma.5.dylib, which other Macs don't have.
+      LZMA_API_STATIC: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain
@@ -35,6 +39,13 @@ jobs:
       - name: Sign ad-hoc and pack Dove.dmg
         run: |
           app=companion/src-tauri/target/release/bundle/macos/Dove.app
+          # Only system libraries may be linked: anything else is missing
+          # on a Mac without Homebrew and Dove won't start.
+          bin="$app/Contents/MacOS/goldfish-companion"
+          otool -L "$bin"
+          if otool -L "$bin" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+            echo "Dove links a library outside macOS (above)"; exit 1
+          fi
           codesign --force --deep -s - "$app"
           codesign --verify --deep "$app"
           mkdir -p out/dmg
