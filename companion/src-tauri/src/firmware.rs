@@ -105,7 +105,14 @@ pub fn check(uf2: &[u8], sums: &str) -> Res<String> {
     Ok(actual)
 }
 
+/// Where macOS mounts removable drives (fork).
+#[cfg(target_os = "macos")]
+pub fn mount_roots() -> Vec<PathBuf> {
+    vec![PathBuf::from("/Volumes")]
+}
+
 /// Where Linux desktops mount removable drives.
+#[cfg(not(target_os = "macos"))]
 pub fn mount_roots() -> Vec<PathBuf> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut roots = vec![];

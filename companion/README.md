@@ -10,6 +10,21 @@ Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
 the guides still use Sparrow.
 
+## macOS (this fork)
+
+This fork also builds Dove for macOS (Apple silicon or Intel). The camera
+goes through AVFoundation (nokhwa) instead of V4L2, the first scan asks for
+camera access, `GOLDFISH_CAMERA` is a camera number (0, the built-in one, by
+default), and Goldfish's update drive is looked for under `/Volumes`.
+Untested upstream; still not for real funds.
+
+```bash
+xcode-select --install                       # once: Apple's build tools
+curl https://sh.rustup.rs -sSf | sh          # once: Rust
+cargo install tauri-cli --version "^2"       # once
+cd companion/src-tauri && cargo tauri build --bundles app,dmg   # Dove.app and a .dmg under target/release/bundle
+```
+
 ## Rules
 
 - Watch-only. The companion never sees a seed, a passphrase or a private key;

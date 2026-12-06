@@ -35,7 +35,6 @@ bdk_esplora = { version = "0.22", default-features = false, features = ["std", "
 ur = "0.5"
 qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
 rqrr = { version = "0.11", default-features = false }
-v4l = "0.14"
 base64 = "0.22"
 bdk_electrum = "0.24"
 tauri-plugin-opener = "2.7"
@@ -47,6 +46,13 @@ tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync"
 tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
 tor-proto = { version = "0.48", default-features = false, features = ["stream-ctrl"] }
 tauri-plugin-dialog = "2.8"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = "0.14"
+
+# Fork: the webcam on macOS (AVFoundation)
+[target.'cfg(target_os = "macos")'.dependencies]
+nokhwa = { version = "0.10", default-features = false, features = ["input-avfoundation"] }
 
 [dev-dependencies]
 bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
