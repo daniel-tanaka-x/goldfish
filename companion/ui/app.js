@@ -1424,6 +1424,127 @@ $("w-csv").onclick = async () => {
   }
 };
 
+// ---- screensaver (fork): a minute untouched on the wallet and the dove
+// walks about, pecks and now and then says something. It covers the
+// balance. Any key or tap closes it, and that tap presses nothing.
+const SAVER_IDLE_MS = 60_000;
+const SAVER_SAYS = [
+  "Coo.",
+  "Don't trust. Verify.",
+  "Watch-only. I just watch.",
+  "No seeds here. Well, bird seeds.",
+  "Tick tock, next block.",
+  "I carry messages, not keys.",
+  "Any crumbs in the mempool?",
+  "Stay humble. Peck sats.",
+  "Goldfish signs. I deliver.",
+  "Coo coo. Low fees today?",
+];
+let saverIdle = Date.now();
+let saverRun = 0;
+const saverCalm = matchMedia("(prefers-reduced-motion: reduce)");
+function saverOpen() {
+  const run = ++saverRun;
+  const saver = $("saver");
+  const bird = saver.querySelector(".saver-bird");
+  const say = saver.querySelector(".saver-say");
+  saver.hidden = false;
+  let x = Math.max(0, (innerWidth - 96) / 2);
+  let target = x;
+  let pause = 1500; // ms left standing
+  let pecks = 0;
+  let last = performance.now();
+  let stepAt = 0;
+  let nextSay = last + 4000;
+  let sayUntil = 0;
+  let said = -1;
+  const frame = (now) => {
+    if (run !== saverRun) return;
+    const dt = Math.min(100, now - last);
+    last = now;
+    const lo = 40, hi = Math.max(lo, innerWidth - 136);
+    if (pause > 0) {
+      pause -= dt;
+      bird.classList.toggle("peck", pecks > 0 && Math.floor(pause / 260) % 2 === 0);
+      if (pause <= 0) {
+        pecks = 0;
+        bird.classList.remove("peck");
+        if (!saverCalm.matches) target = lo + Math.random() * (hi - lo);
+      }
+    } else if (Math.abs(target - x) > 1) {
+      const dir = Math.sign(target - x);
+      bird.classList.toggle("right", dir > 0);
+      x += dir * Math.min(Math.abs(target - x), (dt / 1000) * 46);
+      if (now - stepAt > 200) {
+        stepAt = now;
+        bird.classList.toggle("step");
+      }
+    } else {
+      // stop: stand, or peck at the ground a few times
+      pecks = Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 3) : 0;
+      pause = pecks ? pecks * 520 : 1200 + Math.random() * 2500;
+      bird.classList.remove("step");
+    }
+    x = Math.min(Math.max(x, 0), Math.max(0, innerWidth - 96));
+    const hop = bird.classList.contains("step") && pause <= 0 ? -2 : 0;
+    bird.style.transform = `translate(${x}px, ${hop}px)`;
+    if (now > nextSay) {
+      let i;
+      do i = Math.floor(Math.random() * SAVER_SAYS.length);
+      while (i === said && SAVER_SAYS.length > 1);
+      said = i;
+      say.textContent = SAVER_SAYS[i];
+      say.hidden = false;
+      sayUntil = now + 3200;
+      nextSay = now + 12_000 + Math.random() * 10_000;
+    }
+    if (sayUntil && now > sayUntil) {
+      say.hidden = true;
+      sayUntil = 0;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function saverClose() {
+  saverRun++;
+  $("saver").hidden = true;
+  $("saver").querySelector(".saver-say").hidden = true;
+}
+// The wake-up tap or key is eaten, so it can't press what's under it: the
+// pointerdown closes the saver, and its pointerup and click follow it.
+let saverClosedAt = 0;
+for (const ev of ["pointerdown", "pointerup", "click", "keydown", "keyup", "wheel", "touchstart", "touchend"]) {
+  addEventListener(
+    ev,
+    (e) => {
+      saverIdle = Date.now();
+      const open = !$("saver").hidden;
+      if (!open && Date.now() - saverClosedAt > 700) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (open) {
+        saverClose();
+        saverClosedAt = Date.now();
+      }
+    },
+    { capture: true, passive: false },
+  );
+}
+addEventListener("pointermove", (e) => {
+  // a mouse moved a little closes it on a desktop; no tap needed
+  if (!$("saver").hidden && e.pointerType === "mouse" && Math.abs(e.movementX) + Math.abs(e.movementY) > 6) {
+    saverClose();
+    saverClosedAt = Date.now();
+  }
+  saverIdle = Date.now();
+}, { capture: true });
+addEventListener("scroll", () => (saverIdle = Date.now()), { capture: true });
+setInterval(() => {
+  if (!$("saver").hidden || document.hidden) return;
+  if (currentView === "wallet" && !scanning && Date.now() - saverIdle >= SAVER_IDLE_MS) saverOpen();
+}, 2000);
+
 // ---- start: reopen the saved wallet, if any
 invoke("startup")
   .then(started)

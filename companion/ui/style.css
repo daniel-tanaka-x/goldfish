@@ -483,3 +483,19 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 @media (min-width: 900px) {
   main > section:not(#v-wallet) .choice { background: var(--bg); }
 }
+
+/* Screensaver (fork): a minute untouched on the wallet and the dove walks
+   about, pecking now and then. It covers the balance; any key or tap closes
+   it and presses nothing. */
+#saver { position: fixed; inset: 0; z-index: 100; background: var(--bg); overflow: hidden; cursor: none; }
+#saver[hidden] { display: none; }
+.saver-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 22%; background: var(--surface-2); }
+.saver-bird { position: absolute; left: 0; bottom: 22%; width: 96px; height: 96px; will-change: transform; }
+.saver-dove { width: 96px; height: 96px; display: block; transform-origin: 50% 100%; transition: transform .18s ease; }
+.saver-bird.right .saver-dove { transform: scaleX(-1); }
+.saver-bird.peck .saver-dove { transform: rotate(-18deg) translateY(4px); }
+.saver-bird.right.peck .saver-dove { transform: scaleX(-1) rotate(-18deg) translateY(4px); }
+.saver-bird.step .foot-l, .saver-bird:not(.step) .foot-r { transform: translateY(-4px); }
+.saver-say { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 7px 11px; font: 500 13px/1.2 var(--sans); box-shadow: 0 2px 8px rgba(20,34,43,.08); }
+.saver-hint { position: absolute; left: 0; right: 0; bottom: 8%; margin: 0; text-align: center; font-size: 12px; color: var(--text-3); }
+.saver-dove, .saver-dove rect { stroke: none; }

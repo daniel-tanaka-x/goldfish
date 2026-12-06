@@ -26,6 +26,10 @@ the history as a CSV file (UTC times, amounts in sats). Labels and frozen
 coins are kept in the settings file, locked with the password when one is
 set, and go with Forget wallet.
 
+Screensaver (fork): a minute untouched on the wallet screen and the Dove
+walks about, pecks and now and then says something, covering the balance.
+Any key or tap closes it and presses nothing.
+
 ```bash
 xcode-select --install                       # once: Apple's build tools
 curl https://sh.rustup.rs -sSf | sh          # once: Rust
