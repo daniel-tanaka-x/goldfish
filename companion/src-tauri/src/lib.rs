@@ -801,6 +801,36 @@ pub struct AddressRow {
     pub balance_sat: u64,
 }
 
+/// One unspent coin (fork, for coin control).
+#[derive(Serialize, Clone)]
+pub struct Coin {
+    /// "txid:vout", what create_send takes back
+    pub outpoint: String,
+    pub value_sat: u64,
+    pub address: String,
+    /// a receive address (#index), or change from one of this wallet's sends
+    pub change: bool,
+    pub index: u32,
+    pub confirmed: bool,
+}
+
+/// Every unspent coin, largest first (fork).
+pub fn coins(wallet: &Wallet) -> Vec<Coin> {
+    let mut coins: Vec<Coin> = wallet
+        .list_unspent()
+        .map(|o| Coin {
+            outpoint: o.outpoint.to_string(),
+            value_sat: o.txout.value.to_sat(),
+            address: Address::from_script(&o.txout.script_pubkey, wallet.network()).map(|a| a.to_string()).unwrap_or_default(),
+            change: o.keychain == KeychainKind::Internal,
+            index: o.derivation_index,
+            confirmed: o.chain_position.is_confirmed(),
+        })
+        .collect();
+    coins.sort_by(|a, b| b.value_sat.cmp(&a.value_sat).then(a.outpoint.cmp(&b.outpoint)));
+    coins
+}
+
 /// Every receive address handed out so far, newest first (fork).
 pub fn receive_addresses(wallet: &Wallet) -> Vec<AddressRow> {
     let Some(last) = wallet.derivation_index(KeychainKind::External) else { return vec![] };
@@ -879,12 +909,13 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
-    build_send(wallet, to, Some(amount_sat), sat_per_vb)
+    build_send(wallet, to, Some(amount_sat), sat_per_vb, None)
 }
 
 /// `amount_sat` None sends everything: every coin the wallet has, less the
-/// fee, to `to`, with no change (fork addition).
-pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64) -> Res<Psbt> {
+/// fee, to `to`, with no change (fork addition). `coins` (fork, coin
+/// control): spend only these ("txid:vout"); with no amount, all of them.
+pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64, coins: Option<&[String]>) -> Res<Psbt> {
     let address = to
         .trim()
         .parse::<Address<_>>()
@@ -896,14 +927,31 @@ pub fn build_send(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_pe
     if amount_sat.is_some_and(|a| a < min) {
         return Err(format!("That's too small to send. The minimum to this address is ₿{min}."));
     }
-    if amount_sat.is_none() && wallet.list_unspent().next().is_none() {
+    let picked: Option<Vec<OutPoint>> = match coins {
+        Some(c) if c.is_empty() => return Err("Pick at least one coin.".into()),
+        Some(c) => Some(c.iter().map(|s| s.parse::<OutPoint>().map_err(err)).collect::<Res<_>>()?),
+        None => None,
+    };
+    if let Some(p) = &picked {
+        let unspent: Vec<OutPoint> = wallet.list_unspent().map(|o| o.outpoint).collect();
+        if p.iter().any(|o| !unspent.contains(o)) {
+            return Err("A coin you picked is spent or isn't in this wallet any more. Refresh and pick again.".into());
+        }
+    }
+    if amount_sat.is_none() && picked.is_none() && wallet.list_unspent().next().is_none() {
         return Err("There's nothing to send: the wallet has no coins.".into());
     }
     let fee_rate = fee_rate(sat_per_vb)?;
     let mut builder = wallet.build_tx();
+    if let Some(p) = &picked {
+        builder.add_utxos(p).map_err(err)?.manually_selected_only();
+    }
     match amount_sat {
         Some(a) => {
             builder.add_recipient(address.script_pubkey(), Amount::from_sat(a));
+        }
+        None if picked.is_some() => {
+            builder.drain_to(address.script_pubkey());
         }
         None => {
             builder.drain_wallet().drain_to(address.script_pubkey());
@@ -1622,6 +1670,33 @@ mod tests {
     }
 
     #[test]
+    fn coin_control_spends_only_the_picked_coins() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000); // another coin (fund_for_demo varies the outpoint by amount)
+        let list = coins(&w);
+        assert_eq!(list.iter().map(|c| c.value_sat).collect::<Vec<_>>(), [100_000, 50_000]);
+        assert!(list.iter().all(|c| !c.change && c.confirmed));
+        let to = w.peek_address(KeychainKind::External, 7).address.to_string();
+        let small = [list[1].outpoint.clone()];
+        // an amount from the small coin only: one input, change back
+        let psbt = build_send(&mut w, &to, Some(20_000), 1.0, Some(&small)).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        assert_eq!(psbt.unsigned_tx.input[0].previous_output.to_string(), small[0]);
+        // everything from the small coin: one input, no change
+        let psbt = build_send(&mut w, &to, None, 1.0, Some(&small)).unwrap();
+        let r = review(&w, &psbt, 1);
+        assert_eq!((psbt.unsigned_tx.input.len(), r.change_sat), (1, 0));
+        assert_eq!(r.recipients[0].sat + r.fee_sat, 50_000);
+        // more than the picked coin holds: refused, the other coin isn't added
+        assert!(build_send(&mut w, &to, Some(60_000), 1.0, Some(&small)).unwrap_err().starts_with("Not enough bitcoin"));
+        // nothing picked, or a coin that isn't ours
+        assert!(build_send(&mut w, &to, Some(1_000), 1.0, Some(&[])).is_err());
+        let foreign = ["0707070707070707070707070707070707070707070707070707070707070707:9".to_string()];
+        assert!(build_send(&mut w, &to, Some(1_000), 1.0, Some(&foreign)).unwrap_err().contains("Refresh"));
+    }
+
+    #[test]
     fn the_address_list_shows_each_one_handed_out() {
         let mut w = abandon_account().wallet().unwrap();
         assert!(receive_addresses(&w).is_empty());
@@ -1900,7 +1975,7 @@ mod tests {
         fund_for_demo(&mut w, 100_000);
         let to = w.peek_address(KeychainKind::External, 5).address.to_string();
         let to = to.as_str();
-        let psbt = build_send(&mut w, to, None, 2.0).unwrap();
+        let psbt = build_send(&mut w, to, None, 2.0, None).unwrap();
         let r = review(&w, &psbt, 1);
         assert_eq!(r.recipients.len(), 1);
         assert_eq!(r.change_sat, 0);
@@ -1908,7 +1983,7 @@ mod tests {
         assert_eq!(psbt.inputs.len(), w.list_unspent().count());
         // nothing to send from an empty wallet
         let mut empty = abandon_account().wallet().unwrap();
-        assert!(build_send(&mut empty, to, None, 2.0).unwrap_err().contains("no coins"));
+        assert!(build_send(&mut empty, to, None, 2.0, None).unwrap_err().contains("no coins"));
     }
 
     #[test]

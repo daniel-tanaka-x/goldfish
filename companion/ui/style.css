@@ -118,6 +118,13 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .unit b, .unit i { font: 500 15px/1 var(--mono); color: var(--text-3); padding: 0 14px; font-style: normal; }
 .unit b { padding-right: 0; }
 .list li.tx-link { cursor: pointer; }
+.coins-head { display: flex; justify-content: space-between; align-items: center; margin: -4px 0 8px; font-size: 14px; color: var(--text-2); }
+.coins { padding: 0 14px; margin-bottom: 16px; }
+.coins li { cursor: pointer; }
+.coins input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--text); }
+.coins .what small { font: 400 12px/1.4 var(--mono); color: var(--text-3); }
+.coins .amt { font: 600 15px/1.4 var(--mono); white-space: nowrap; }
+.coins .tag { font: 600 11px/1 var(--sans); color: var(--amber); margin-left: 6px; }
 .addrs { margin-top: 8px; padding: 0 14px; }
 .addrs li { cursor: pointer; align-items: flex-start; }
 .addrs .idx { font: 600 13px/1 var(--mono); color: var(--text-2); background: var(--surface-2); border-radius: 8px; padding: 6px 7px; min-width: 34px; text-align: center; }

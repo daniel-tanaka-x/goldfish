@@ -465,6 +465,14 @@ fn show_receive(handle: AppHandle, state: State<Shared>, pick: fn(&mut Wallet) -
     Ok(receive)
 }
 
+/// Every unspent coin, for coin control (fork).
+#[tauri::command]
+fn list_coins(state: State<Shared>) -> Res<Vec<companion::Coin>> {
+    let mut app = state.lock().unwrap();
+    let (_, w) = loaded(&mut app)?;
+    Ok(companion::coins(w))
+}
+
 /// Every receive address handed out so far (fork).
 #[tauri::command]
 fn receive_list(state: State<Shared>) -> Res<Vec<companion::AddressRow>> {
@@ -484,11 +492,11 @@ fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> 
 }
 
 #[tauri::command]
-fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, state: State<Shared>) -> Res<Review> {
+fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Option<Vec<String>>, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
-    // no amount: send everything (fork)
-    let psbt = companion::build_send(w, &to, amount_sat, sat_per_vb)?;
+    // no amount: send everything; coins: only these (fork)
+    let psbt = companion::build_send(w, &to, amount_sat, sat_per_vb, coins.as_deref())?;
     to_sign(&mut app, psbt)
 }
 
@@ -785,6 +793,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             startup,
             receive_list,
+            list_coins,
             unlock,
             start_over,
             set_password,

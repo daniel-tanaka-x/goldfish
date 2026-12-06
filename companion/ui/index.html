@@ -226,6 +226,8 @@
       <form id="s-form" class="fill">
         <label class="field"><span>To</span><input id="s-to" required spellcheck="false" autocomplete="off" placeholder="bc1q… or tb1q…"></label>
         <label class="field"><span>Amount</span><div class="unit"><b>₿</b><input id="s-amount" type="number" min="1" required placeholder="sats"><button type="button" id="s-all" class="link all" aria-pressed="false" title="Send every coin in the wallet, less the fee">All</button></div></label>
+        <div class="coins-head"><span id="s-coins-sum">Coins: picked automatically</span><button type="button" id="s-coins-btn" class="link">Choose coins</button></div>
+        <ul id="s-coins" class="card list coins" hidden></ul>
         <label class="field"><span>Fee rate</span><div class="unit"><input id="s-fee" type="number" min="0.1" step="0.1" value="2" required><i>sat/vB</i></div></label>
         <div class="chips" id="s-rates" hidden>
           <button type="button" data-rate="fast"><b>Fast</b><span></span></button>

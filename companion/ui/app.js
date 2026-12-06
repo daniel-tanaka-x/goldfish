@@ -669,6 +669,7 @@ function renderAddress(r, qr, addr) {
 $("w-send").onclick = () => {
   show("send");
   sendAll(false);
+  resetCoins();
   loadRates("s-rates", "s-fee");
 };
 $("conn").onclick = () => $("w-settings").click();
@@ -863,6 +864,64 @@ function sendAll(on) {
   amount.placeholder = on ? "Everything, less the fee" : "sats";
 }
 $("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
+
+// Coin control (fork): pick which coins pay. None picked means Dove picks
+// them as before; with All, everything in the picked coins is sent.
+let coinList = [];
+const pickedCoins = () => [...document.querySelectorAll("#s-coins input:checked")].map((c) => c.value);
+function coinSummary() {
+  const picked = pickedCoins();
+  const sum = coinList.filter((c) => picked.includes(c.outpoint)).reduce((s, c) => s + c.value_sat, 0);
+  $("s-coins-sum").textContent = picked.length
+    ? `Coins: ${picked.length} of ${coinList.length} picked · ${btc(sum)}`
+    : "Coins: picked automatically";
+}
+function resetCoins() {
+  coinList = [];
+  $("s-coins").replaceChildren();
+  $("s-coins").hidden = true;
+  $("s-coins-btn").textContent = "Choose coins";
+  coinSummary();
+}
+$("s-coins-btn").onclick = async () => {
+  if (!$("s-coins").hidden) return resetCoins(); // back to automatic
+  try {
+    coinList = await call("list_coins");
+  } catch (_) {
+    return;
+  }
+  if (!coinList.length) return error("There are no coins to choose from yet.");
+  $("s-coins").replaceChildren(
+    ...coinList.map((c) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<input type="checkbox"><span class="what"><span></span><small></small></span><span class="amt"></span>`;
+      const box = li.querySelector("input");
+      box.value = c.outpoint;
+      box.onchange = coinSummary;
+      li.onclick = (e) => {
+        if (e.target !== box) {
+          box.checked = !box.checked;
+          coinSummary();
+        }
+      };
+      const head = li.querySelector(".what span");
+      head.textContent = c.change ? "Change" : `Address #${c.index}`;
+      if (!c.confirmed) {
+        const t = document.createElement("span");
+        t.className = "tag";
+        t.textContent = "Unconfirmed";
+        head.append(t);
+      }
+      li.querySelector(".what small").textContent = c.address.slice(0, 10) + "…" + c.address.slice(-8);
+      li.title = `${c.address}\n${c.outpoint}`;
+      li.querySelector(".amt").textContent = btc(c.value_sat);
+      return li;
+    }),
+  );
+  $("s-coins").hidden = false;
+  $("s-coins-btn").textContent = "Pick automatically";
+  coinSummary();
+};
 $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const all = $("s-all").getAttribute("aria-pressed") === "true";
@@ -871,6 +930,7 @@ $("s-form").onsubmit = async (ev) => {
       to: $("s-to").value.trim(),
       amountSat: all ? null : Number($("s-amount").value),
       satPerVb: Number($("s-fee").value),
+      coins: pickedCoins().length ? pickedCoins() : null,
     }),
   );
 };
