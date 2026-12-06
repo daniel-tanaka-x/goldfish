@@ -1,5 +1,11 @@
 <p align="center"><img src="marketing/mascot/goldfish-mark.svg" width="120" alt="Goldfish"></p>
 
+> **Unaudited personal fork.** This is a personal fork of
+> [getAlby/goldfish](https://github.com/getAlby/goldfish), pinned at upstream
+> commit d07234f (tag `reviewed-2026-12-06`) after an AI-assisted review.
+> It has had no professional security audit. Use it at your own risk, only
+> with amounts you can afford to lose. For the maintained version, use upstream.
+
 # Goldfish
 
 **Sign and forget.** A Bitcoin signer you build from an off-the-shelf board and a printed case.
