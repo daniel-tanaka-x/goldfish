@@ -4,7 +4,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["unlock", "link", "wallet", "receive", "send", "bump", "settings", "update", "show", "sign", "ready", "sent"];
+const VIEWS = ["unlock", "link", "wallet", "receive", "addresses", "send", "bump", "settings", "update", "show", "sign", "ready", "sent"];
 let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
 let showTimer = null;
@@ -595,7 +595,6 @@ async function skipScan() {
   sync();
 }
 $("w-receive").onclick = async () => {
-  addressList(false);
   showReceive(await call("receive_address"));
   show("receive");
 };
@@ -610,38 +609,45 @@ $("r-new").onclick = async () => {
     $("r-new").querySelector("span").textContent = "New address";
   }
 };
-// Every address handed out so far (fork): index, used or not, unspent
-// balance. Tap one to copy it.
-async function renderAddressList() {
+// Addresses (fork): every receive address handed out, the ones holding
+// coins first with their full address and balance. Tap one to copy it.
+function addressRow(a) {
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="idx"></span><span class="what"><span class="full"></span><small class="state"></small></span><span class="amt"></span>`;
+  li.querySelector(".idx").textContent = `#${a.index}`;
+  li.querySelector(".full").textContent = a.address.match(/.{1,4}/g).join(" ");
+  const state = a.balance_sat ? "Holds coins" : a.used ? "Used, now empty" : "Not used yet";
+  li.querySelector(".state").textContent = state;
+  const amt = li.querySelector(".amt");
+  if (a.balance_sat) {
+    amt.textContent = btc(a.balance_sat);
+    const s = document.createElement("small");
+    s.textContent = inBtc(a.balance_sat);
+    amt.append(s);
+  }
+  li.onclick = async () => {
+    li.querySelector(".state").textContent = (await copyText(a.address)) ? "Copied" : "Couldn't copy";
+    setTimeout(() => (li.querySelector(".state").textContent = state), 900);
+  };
+  return li;
+}
+async function openAddresses() {
   const rows = await call("receive_list");
-  $("r-list").replaceChildren(
-    ...rows.map((a) => {
-      const li = document.createElement("li");
-      li.innerHTML = `<span class="what"><span></span><small class="mono"></small></span><span class="right"><span class="amt"></span></span>`;
-      li.querySelector(".what span").textContent = `#${a.index} · ${a.used ? "Used" : "Unused"}`;
-      const short = a.address.slice(0, 10) + "…" + a.address.slice(-8);
-      li.querySelector(".what small").textContent = short;
-      li.title = a.address;
-      const amt = li.querySelector(".amt");
-      amt.textContent = btc(a.balance_sat);
-      amt.classList.toggle("zero", !a.balance_sat);
-      li.onclick = async () => {
-        li.querySelector(".what small").textContent = (await copyText(a.address)) ? "Copied" : "Couldn't copy";
-        setTimeout(() => (li.querySelector(".what small").textContent = short), 900);
-      };
-      return li;
-    }),
-  );
+  const coins = rows.filter((a) => a.balance_sat).sort((x, y) => y.balance_sat - x.balance_sat);
+  const rest = rows.filter((a) => !a.balance_sat);
+  const total = coins.reduce((s, a) => s + a.balance_sat, 0);
+  show("addresses");
+  $("ad-sum").textContent = coins.length
+    ? `${btc(total)} on ${coins.length} address${coins.length > 1 ? "es" : ""}, out of ${rows.length} handed out.`
+    : `None of the ${rows.length} addresses handed out holds coins right now.`;
+  $("ad-coins").replaceChildren(...coins.map(addressRow));
+  $("ad-rest").replaceChildren(...rest.map(addressRow));
+  $("ad-coins").hidden = $("ad-coins-h").hidden = !coins.length;
+  $("ad-rest").hidden = $("ad-rest-h").hidden = !rest.length;
 }
-function addressList(open) {
-  $("r-list").hidden = !open;
-  $("r-all").setAttribute("aria-expanded", open);
-  $("r-all").querySelector("span").textContent = open ? "Hide addresses" : "All addresses";
-  if (open) renderAddressList().catch(error);
-}
-$("r-all").onclick = () => addressList($("r-list").hidden);
+$("r-all").onclick = () => openAddresses().catch(error);
+$("w-addrs").onclick = () => openAddresses().catch(error);
 function showReceive(r) {
-  if (!$("r-list").hidden) renderAddressList().catch(error);
   $("r-label").textContent = `Address #${r.index}`;
   renderAddress(r, "r-qr", "r-addr");
   $("r-copy").dataset.text = r.address;

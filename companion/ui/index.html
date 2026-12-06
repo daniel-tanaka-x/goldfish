@@ -173,6 +173,7 @@
         <button id="w-receive" class="secondary"><svg><use href="#i-in"/></svg>Receive</button>
         <button id="w-send" class="primary"><svg><use href="#i-out"/></svg>Send</button>
       </div>
+      <button id="w-addrs" class="link center-block"><span>Addresses</span></button>
       <button id="w-waiting" class="banner waiting" hidden><b>A signed transaction is waiting</b><span>Broadcast it</span></button>
       <button id="w-show" class="connect" hidden>
         <img src="goldfish.svg" alt="">
@@ -204,9 +205,19 @@
         <button id="r-copy" class="primary wide copy"><svg><use href="#i-copy"/></svg><span>Copy address</span></button>
         <button id="r-new" class="link center-block"><svg><use href="#i-plus"/></svg><span>New address</span></button>
         <p id="r-full" class="hint" hidden>That's 20 unused addresses in a row, as far as wallets look. Once one gets paid, you can make more.</p>
-        <button id="r-all" class="link center-block" aria-expanded="false"><svg><use href="#i-sync"/></svg><span>All addresses</span></button>
+        <button id="r-all" class="link center-block"><span>All addresses and their balances</span></button>
       </div>
-      <ul id="r-list" class="card list addrs" hidden></ul>
+    </section>
+
+    <!-- Addresses (fork): every receive address, what each holds -->
+    <section id="v-addresses" hidden>
+      <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2>Addresses</h2></header>
+      <p class="para" id="ad-sum"></p>
+      <p class="label" id="ad-coins-h">Holding coins</p>
+      <ul id="ad-coins" class="card list addrs"></ul>
+      <p class="label" id="ad-rest-h">Empty</p>
+      <ul id="ad-rest" class="card list addrs"></ul>
+      <p class="hint">Tap an address to copy it. Receive addresses only: change from your own sends isn't listed here.</p>
     </section>
 
     <!-- Send -->

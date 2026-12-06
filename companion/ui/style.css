@@ -117,10 +117,17 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .unit input { border: 0; background: none; }
 .unit b, .unit i { font: 500 15px/1 var(--mono); color: var(--text-3); padding: 0 14px; font-style: normal; }
 .unit b { padding-right: 0; }
-.addrs { margin-top: 8px; }
 .list li.tx-link { cursor: pointer; }
-.addrs li { cursor: pointer; }
-.addrs .amt.zero { color: var(--text-3); }
+.addrs { margin-top: 8px; padding: 0 14px; }
+.addrs li { cursor: pointer; align-items: flex-start; }
+.addrs .idx { font: 600 13px/1 var(--mono); color: var(--text-2); background: var(--surface-2); border-radius: 8px; padding: 6px 7px; min-width: 34px; text-align: center; }
+.addrs .what { min-width: 0; }
+.addrs .full { font: 400 13px/1.5 var(--mono); color: var(--text); word-break: normal; overflow-wrap: anywhere; }
+.addrs .state { font-size: 12px; color: var(--text-3); }
+.addrs .amt { font: 600 15px/1.4 var(--mono); white-space: nowrap; }
+.addrs .amt small { display: block; font: 400 11px/1.4 var(--mono); color: var(--text-3); text-align: right; }
+#v-addresses .label { margin-top: 20px; }
+#v-addresses .hint { margin-top: 16px; }
 .unit .all { margin-right: 8px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
 .unit .all[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .menu-wrap { position: relative; }
