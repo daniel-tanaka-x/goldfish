@@ -28,6 +28,20 @@ gcad export parts/case.gcad exports/case.stl
 Flat on its back, no supports. PLA works. The long walls beside the LCD/PCB pocket are only 0.75 mm thick.
 How hard the standoffs grip depends on the print; tune `rw` after a test fit.
 
+Fork change (2026-12): the pocket leaves `lc` = 0.6 mm at each end of the
+PCB instead of 0.3, and the crush ribs stand `sg` = 0.05 mm back from the
+standoff (upstream they touch it exactly, so any FDM undersize is all
+interference and the board takes a hard push on the glass). On
+one board the far end (away from USB) sat proud of the rim and pressing the
+glass down damaged the LCD; with 0.3 mm a board whose PCB sits a little off
+centre on its glass can land on the pocket's edge. At the USB end the socket
+cover (`bk`) still stops 0.3 mm from the PCB.
+
+Fitting: drop the board in and check that the glass lies flush under its own
+weight before pressing. Press only over the four standoffs (near the glass
+corners), never in the middle of the screen. If it doesn't go in with a
+firm thumb push, take it out and find what catches.
+
 ## Where the dimensions come from
 
 From Waveshare's [outline drawing](https://www.waveshare.com/img/devkit/RP2350-Touch-LCD-2/RP2350-Touch-LCD-2-details-size.jpg):
